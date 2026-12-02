@@ -17,6 +17,7 @@
     "8-auth",
     "9-database",
     "api-pass",
-    "bun-sqlstate"
+    "bun-sqlstate",
+    "linking"
   ]
 }
