@@ -116,6 +116,8 @@ Add the JSX options to your `tsconfig.json`, which TypeScript, Vite, and esbuild
 { "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "ovr" } }
 ```
 
+ovr's types use `Symbol.asyncDispose`, so TypeScript needs `"target": "esnext"`, `"lib": ["esnext", "dom"]`, or Node's or Bun's types, which declare it.
+
 Or set the import source for one module with a comment, such as beside another framework:
 
 ```tsx
