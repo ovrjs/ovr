@@ -412,6 +412,10 @@ describe("a Date's range", () => {
 		).toBe("Too late");
 	});
 
+	test("rejects a calendar day that Date.parse rolls into the next month", () => {
+		expect(() => Schema.date().min("2026-02-30")).toThrow(TypeError);
+	});
+
 	test("that is not a date fails where it is written", () => {
 		expect(() => Schema.date().min("2026-13-45")).toThrow(
 			'"2026-13-45" is not a date',

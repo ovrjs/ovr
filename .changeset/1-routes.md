@@ -39,8 +39,9 @@ const create = Route.post("/posts").fields({ title }).use(handler);
 - **Middleware on its own:** a `Middleware` written outside a route fits any route, where it was a type error on a route with fields.
 - **Trailing slash:** a request is redirected to the other spelling of its path only when that spelling matches a route.
 - **CSRF:** a request without `Sec-Fetch-Site`, `Origin`, or cookies is allowed, so clients that are not browsers, such as an agent, can post.
-- **HEAD:** a route for `HEAD` runs for a HEAD request, where GET's ran.
-- **`c.etag()`** answers 304 when `If-None-Match` holds the tag as a weak one, in a list, or is `*`.
+- **HEAD:** a route for `HEAD` runs for a HEAD request, where GET's ran. A page answering HEAD is not rendered, so an event stream does not hold the request open.
+- **`c.etag()`** answers 304 when `If-None-Match` holds the tag as a weak one, in a list, or is `*`, and 412 to a method other than GET or HEAD, such as a PUT that must not overwrite.
+- **Unicode paths:** a route whose path has characters a URL encodes, such as `/café`, is found.
 - **Responses:** a returned `Response` keeps each of its `Set-Cookie` headers. Content returned with a `Content-Type` such as `Text/HTML` or `text/html ; charset=utf-8` is escaped as markup.
 - **Cookies:** a quote in one cookie no longer takes in the cookie after it.
 - **Parameters in a segment:** `url()` fills a parameter that is part of a segment, such as `/file-:id`.

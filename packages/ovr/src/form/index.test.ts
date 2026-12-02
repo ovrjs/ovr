@@ -1165,6 +1165,29 @@ describe("Form schema", () => {
 		expect(names).toEqual(["a.png", "a.png"]);
 	});
 
+	test("a streamed multiple-file field yields each accepted file", async () => {
+		const form = new Form({
+			photos: Field.file().accept(["image/png"]).multiple().stream(),
+		});
+		const body = new FormData();
+		body.append("photos", new File(["one"], "a.png", { type: "image/png" }));
+		body.append("photos", new File(["two"], "b.png", { type: "image/png" }));
+		const multipart = new Multipart(
+			new Request("https://example.com/upload", { method: "POST", body }),
+		);
+		const result = await form.parse(multipart);
+
+		expect(result.issues).toBeUndefined();
+		if (!result.stream) throw new Error("Expected streamed files");
+		const files: [string | null, string][] = [];
+		for await (const part of result.stream)
+			files.push([part.filename, await part.text()]);
+		expect(files).toEqual([
+			["a.png", "one"],
+			["b.png", "two"],
+		]);
+	});
+
 	test("multipart parse does not expose parts when non-part fields are invalid", async () => {
 		const form = new Form({
 			name: Field.text().min(2),

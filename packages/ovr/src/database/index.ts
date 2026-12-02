@@ -467,7 +467,16 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 					? BigInt(value as string | number)
 					: value;
 
-		if (base.type !== "number") return;
+		// a number, or numbers to choose from, such as a version or a priority
+		if (
+			base.type !== "number" &&
+			!(base.type === "literal" && typeof base.value === "number") &&
+			!(
+				base.type === "enum" &&
+				base.values.some((value) => typeof value === "number")
+			)
+		)
+			return;
 
 		return (value) => {
 			if (

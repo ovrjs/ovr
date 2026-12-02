@@ -87,6 +87,31 @@ const mock = (fail?: (text: string) => boolean) => {
 describe("sql", () => {
 	const db = new Database(mock().pool, [users, posts]);
 
+	test("decodes bigint and numeric columns validated by numeric literal and enum schemas", async () => {
+		const db = new Database(
+			{
+				...mock().pool,
+				query: async () => ({
+					rows: [{ version: "1", priority: "2" }],
+					fields: [
+						{ name: "version", dataTypeID: 20 },
+						{ name: "priority", dataTypeID: 1700 },
+					],
+				}),
+			},
+			[],
+		);
+
+		await expect(
+			db.sql`SELECT 1::bigint AS version, 2::numeric AS priority`.parse(
+				Schema.object({
+					version: Schema.literal(1),
+					priority: Schema.enum([1, 2]),
+				}),
+			),
+		).resolves.toEqual([{ version: 1, priority: 2 }]);
+	});
+
 	test("binds values and quotes tables and columns", () => {
 		const weird = new Table('we"ird', { n: Schema.bigint() });
 		const fragment = db.sql`SELECT * FROM ${db.users} WHERE ${db.users.columns.email} = ${"a'b"} AND ${weird.columns.n} > ${1n}`;

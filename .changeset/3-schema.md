@@ -13,7 +13,7 @@ Schemas describe themselves as JSON Schema, and parse about twice as fast.
 
 - **JSON Schema:** `schema.toJsonSchema()`, and Standard JSON Schema through `~standard.jsonSchema`, for draft 2020-12 or draft-07.
 - **`describe(text)`** is a schema's `description` in JSON Schema.
-- **`Schema.date()`**, which takes an earliest and latest date with `min()` and `max()`, and **`.uuid()`**.
+- **`Schema.date()`**, which takes an earliest and latest date with `min()` and `max()`, refusing a day the calendar does not have, and **`.uuid()`**.
 - **`pattern(source)`** checks that the whole string matches, and **`step(n)`** that a number is a multiple of `n`.
 - **Arrays:** `min()` and `max()` count an array's items.
 

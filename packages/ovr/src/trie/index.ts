@@ -134,12 +134,34 @@ export class Trie {
 	}
 
 	/**
+	 * A request's path is percent-encoded as the URL parser writes it, such as
+	 * `/caf%C3%A9` for `/café`, so the pattern's other text is encoded the same
+	 * way, and its parameters' names are kept.
+	 *
+	 * @param pattern Route pattern
+	 * @returns The pattern as a request's path writes it
+	 */
+	static #encode(pattern: string) {
+		const params = pattern.match(Trie.#param) ?? [];
+
+		return pattern
+			.split(Trie.#param)
+			.map(
+				(part, i) =>
+					// each part after a parameter starts at a slash
+					(part && new URL(part, "http://localhost").pathname) +
+					(params[i] ?? ""),
+			)
+			.join("");
+	}
+
+	/**
 	 * @param route route return when pattern is matched
 	 * @returns this - the Node
 	 */
 	add(route: Route) {
 		let current: Trie = this;
-		let pattern = route.method + route.pattern; // created to not modify the original
+		let pattern = route.method + Trie.#encode(route.pattern); // created to not modify the original
 
 		const endsWithWildcard = pattern.endsWith("*");
 		if (endsWithWildcard) pattern = pattern.slice(0, -1);

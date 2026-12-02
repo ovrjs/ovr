@@ -6,6 +6,7 @@ import {
 	ShapeUtil,
 	annotate,
 	append,
+	base,
 	exact,
 	multiple,
 	normalizers,
@@ -661,10 +662,13 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	) {
 		if (field.type !== "file") return;
 		if (!part.filename) return null;
-		return field.parse(new File([], part.filename, { type: part.type ?? "" }), [
-			...path,
-			part.name!,
-		]).issues;
+		const def = base(field.def);
+		// each file of `multiple()` is checked as one, its count is not
+		// known until the stream ends
+		return (def.type === "array" ? def.item : field).parse(
+			new File([], part.filename, { type: part.type ?? "" }),
+			[...path, part.name!],
+		).issues;
 	}
 
 	/**

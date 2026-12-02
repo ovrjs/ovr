@@ -287,7 +287,9 @@ export class Context<
 
 	/**
 	 * Generates an etag from a checksum of the string provided.
-	 * If the etag matches, sets the response to not modified.
+	 * If the etag matches, sets the response to not modified, or for a
+	 * method other than GET or HEAD, such as a PUT that must not overwrite,
+	 * to precondition failed.
 	 *
 	 * [MDN Reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag)
 	 *
@@ -304,7 +306,11 @@ export class Context<
 		// the tag has its quotes, so it is found whole in a list or after `W/`
 		if (none === "*" || none?.includes(etag)) {
 			this.res.body = null;
-			this.res.status = 304;
+			// RFC 9110 13.1.2
+			this.res.status =
+				this.req.method === Method.get || this.req.method === Method.head
+					? 304
+					: 412;
 
 			return true;
 		}
@@ -555,7 +561,9 @@ export class Context<
 			for (const cookie of r.headers.getSetCookie())
 				res.headers.append(Header.name.set, cookie);
 		} else if (r !== undefined) {
-			// something to stream
+			// something to stream, never rendered for HEAD, which has no body:
+			// an event stream's would hold the request open
+			const head = this.req.method === Method.head;
 			const [mime] = Header.shift(res.headers.get(Header.name.type));
 
 			if (!mime || mime === Mime.type.html) {
@@ -568,23 +576,27 @@ export class Context<
 					) &&
 					this.#markdown()
 				) {
-					res.body = new Render(
-						{ markdown: r },
-						{ context: this, [tools]: agent.get(this.req)?.tool },
-					).stream();
+					res.body = head
+						? null
+						: new Render(
+								{ markdown: r },
+								{ context: this, [tools]: agent.get(this.req)?.tool },
+							).stream();
 					res.headers.set(Header.name.type, Header.utf8(Mime.type.md));
 					return;
 				}
 			}
 
-			res.body = new Render(
-				{ markup: r },
-				{
-					// other defined types are not markup, so they are not escaped
-					raw: Boolean(mime && !Mime.markup(mime)),
-					context: this,
-				},
-			).stream();
+			res.body = head
+				? null
+				: new Render(
+						{ markup: r },
+						{
+							// other defined types are not markup, so they are not escaped
+							raw: Boolean(mime && !Mime.markup(mime)),
+							context: this,
+						},
+					).stream();
 
 			if (!mime) {
 				// default to HTML

@@ -173,11 +173,41 @@ test("a mounted HEAD route takes precedence over the GET fallback", async () => 
 	expect(response.body).toBeNull();
 });
 
+test("HEAD can return a page's headers without rendering its body", async () => {
+	let rendered = false;
+	const app = new App().use(
+		Route.get("/events").use((c) => {
+			c.res.headers.set("content-type", "text/event-stream");
+			return async function* () {
+				rendered = true;
+				yield "data: ready\n\n";
+			};
+		}),
+	);
+	const response = await app.fetch("https://example.com/events", {
+		method: Method.head,
+	});
+
+	expect(response.headers.get("content-type")).toBe("text/event-stream");
+	expect(response.body).toBeNull();
+	// Reading a real event source here could hold the HEAD request open.
+	expect(rendered).toBe(false);
+});
+
 test("GET /api/:id/", async () => {
 	const res = await appFetch("/api/123/");
 	const json = await res.json();
 
 	expect(json.id).toBe("123");
+});
+
+test("a route with a Unicode path can be fetched using its own URL", async () => {
+	const route = Route.get("/café").use((c) => c.text("menu"));
+	const app = new App().use(route);
+
+	// The URL API encodes the static segment before handing it to the router.
+	const url = new URL(route.url(), "https://example.com");
+	expect(await (await app.fetch(url)).text()).toBe("menu");
 });
 
 test("GET /wild/*", async () => {
@@ -363,6 +393,67 @@ test.each([
 
 	expect(response.status).toBe(304);
 	expect(response.body).toBeNull();
+});
+
+test("a matching If-None-Match on PUT returns 412 without writing", async () => {
+	let saved = "original";
+	const app = new App().use(
+		Route.get("/note").use((c) => {
+			if (!c.etag(saved)) c.text(saved);
+		}),
+		new Route("PUT", "/note").use(async (c) => {
+			if (c.etag(saved)) return;
+			saved = await c.req.text();
+			c.text(saved);
+		}),
+	);
+	const url = "https://example.com/note";
+	const tag = (await app.fetch(url)).headers.get("etag");
+	if (!tag) throw new Error("Expected an ETag");
+
+	const response = await app.fetch(url, {
+		method: "PUT",
+		headers: { "if-none-match": tag },
+		body: "replacement",
+	});
+
+	// RFC 9110 §13.1.2 uses 304 for GET and HEAD and 412 for other methods.
+	expect(response.status).toBe(412);
+	expect(saved).toBe("original");
+});
+
+test("a buffered upload retains the media type used by Field.file().accept()", async () => {
+	const app = new App().use(
+		Route.post("/upload")
+			.fields({ photo: Field.file().accept(["image/png"]) })
+			.use(async (c) => {
+				const result = await c.data();
+				if (result.issues) return c.json(result.issues, 422);
+				c.json({
+					type: result.data.photo.type,
+					contents: await result.data.photo.text(),
+				});
+			}),
+	);
+	// Bun can lose the type when buffering a streamed part (oven-sh/bun#49272).
+	// Hand over the same multipart bytes on every runtime.
+	const response = await app.fetch("https://example.com/upload", {
+		method: Method.post,
+		headers: { "content-type": "multipart/form-data; boundary=upload" },
+		body: [
+			"--upload",
+			'Content-Disposition: form-data; name="photo"; filename="photo.png"',
+			"Content-Type: image/png",
+			"",
+			"example bytes",
+			"--upload--",
+			"",
+		].join("\r\n"),
+	});
+
+	const result = await response.json();
+	expect(result).toEqual({ type: "image/png", contents: "example bytes" });
+	expect(response.status).toBe(200);
 });
 
 describe("a body the client got wrong, which the app does not catch", () => {
