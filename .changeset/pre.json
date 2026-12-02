@@ -20,6 +20,7 @@
     "bun-sqlstate",
     "control-props",
     "linking",
-    "regressions"
+    "regressions",
+    "review-fixes"
   ]
 }
