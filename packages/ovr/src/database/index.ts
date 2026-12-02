@@ -467,27 +467,33 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 					? BigInt(value as string | number)
 					: value;
 
-		// a number, or numbers to choose from, such as a version or a priority
-		if (
-			base.type !== "number" &&
-			!(base.type === "literal" && typeof base.value === "number") &&
-			!(
-				base.type === "enum" &&
-				base.values.some((value) => typeof value === "number")
-			)
-		)
+		const numeric = (value: unknown) =>
+			typeof value === "string" ||
+			typeof value === "bigint" ||
+			typeof value === "number";
+
+		// integers beyond 2^53 may already be rounded
+		if (base.type === "number")
+			return (value) => (numeric(value) ? exact(value) : value);
+
+		// values to choose from, such as a version or a priority
+		if (base.type !== "literal" && base.type !== "enum") return;
+		const allowed: readonly unknown[] =
+			base.type === "literal" ? [base.value] : base.values;
+		if (!allowed.some((v) => typeof v === "number" || typeof v === "bigint"))
 			return;
 
 		return (value) => {
-			if (
-				typeof value !== "string" &&
-				typeof value !== "bigint" &&
-				typeof value !== "number"
-			)
-				return value;
+			if (!numeric(value) || allowed.includes(value)) return value;
 
-			// integers beyond 2^53 may already be rounded
-			return exact(value);
+			const number = exact(value);
+			if (allowed.includes(number)) return number;
+
+			const text = String(value);
+			if (/^-?\d+$/.test(text) && allowed.includes(BigInt(text)))
+				return BigInt(text);
+
+			return value;
 		};
 	}
 

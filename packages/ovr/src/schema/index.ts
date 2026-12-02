@@ -832,7 +832,9 @@ export class Schema<Output>
 					}
 
 					return Schema.#issue(
-						(expected ??= def.values.map((v) => JSON.stringify(v)).join(" | ")),
+						(expected ??= def.values
+							.map((v) => (typeof v === "bigint" ? `${v}n` : JSON.stringify(v)))
+							.join(" | ")),
 						path,
 						def.message,
 					);
@@ -1073,9 +1075,9 @@ export class Schema<Output>
 		if (base(this.def).type !== "date") return;
 
 		const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(value) ?? [];
-		const date = new Date(
-			Date.UTC(Number(year), Number(month) - 1, Number(day)),
-		);
+		// Date.UTC reads years below 100 as 1900 and on
+		const date = new Date(0);
+		date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
 		// a day that is not one, such as the 30th of February, becomes another
 		if (
 			Number.isNaN(Date.parse(value)) ||

@@ -168,7 +168,8 @@ export class Passkey {
 				"passkey",
 				JSON.stringify({
 					method,
-					action,
+					// as the request's path writes it, such as an accented letter
+					action: new URL(action, this.#auth.options.origin).pathname,
 					origin: this.#auth.options.origin,
 					browser,
 					expiration: Date.now() + Time.hour,

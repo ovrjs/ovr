@@ -1126,7 +1126,7 @@ describe("Form schema", () => {
 	test("a streamed file is checked by its name and type, and the stream holds only its parts", async () => {
 		const form = new Form({
 			name: Field.text().optional(),
-			photo: Field.file().accept(["image/png"]).stream(),
+			photo: Field.file().accept(["image/png"]).multiple().stream(),
 		});
 		const parse = async (...entries: [string, string | File][]) => {
 			const body = new FormData();
@@ -1186,6 +1186,32 @@ describe("Form schema", () => {
 			["a.png", "one"],
 			["b.png", "two"],
 		]);
+	});
+
+	test("a streamed field takes one file, or as many as its max()", async () => {
+		const parse = (field: Field.Any, count: number) => {
+			const body = new FormData();
+			for (let i = 0; i < count; i++)
+				body.append("photos", new File(["png"], `${i}.png`));
+			return new Form({ photos: field }).parse(
+				new Multipart(
+					new Request("http://localhost/upload", { method: "POST", body }),
+				),
+			);
+		};
+		const read = async (result: Awaited<ReturnType<typeof parse>>) => {
+			for await (const _ of result.stream!);
+		};
+
+		await expect(read(await parse(Field.file().stream(), 2))).rejects.toThrow(
+			Multipart.Limit,
+		);
+		await expect(
+			read(await parse(Field.file().multiple().max(2).stream(), 3)),
+		).rejects.toThrow("Too Many Files");
+		await expect(
+			read(await parse(Field.file().multiple().max(2).stream(), 2)),
+		).resolves.toBeUndefined();
 	});
 
 	test("multipart parse does not expose parts when non-part fields are invalid", async () => {

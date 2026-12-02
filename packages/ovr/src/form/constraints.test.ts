@@ -414,6 +414,8 @@ describe("a Date's range", () => {
 
 	test("rejects a calendar day that Date.parse rolls into the next month", () => {
 		expect(() => Schema.date().min("2026-02-30")).toThrow(TypeError);
+		// year 0 is a leap year, 1900 is not
+		expect(Schema.date().min("0000-02-29")).toBeInstanceOf(Schema);
 	});
 
 	test("that is not a date fails where it is written", () => {

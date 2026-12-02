@@ -534,7 +534,8 @@ class Writer {
 	 */
 	#list(node: Node) {
 		const ordered = node.tag === "ol";
-		let n = Number(node.attrs.start ?? 1);
+		// a start that is blank or no number is 1, as a browser reads it
+		let n = Number(node.attrs.start?.trim() || 1);
 		if (Number.isNaN(n)) n = 1;
 		const items: string[] = [];
 

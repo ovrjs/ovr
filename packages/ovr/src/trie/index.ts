@@ -146,12 +146,19 @@ export class Trie {
 
 		return pattern
 			.split(Trie.#param)
-			.map(
-				(part, i) =>
-					// each part after a parameter starts at a slash
-					(part && new URL(part, "http://localhost").pathname) +
-					(params[i] ?? ""),
-			)
+			.map((part, i) => {
+				if (!part) return params[i] ?? "";
+				// each part after a parameter starts at a slash, and one before a
+				// parameter ends in a character, so a `.` before it is no dot
+				// segment for the parser to remove
+				const end = i < params.length ? "x" : "";
+				return (
+					new URL(part + end, "http://localhost").pathname.slice(
+						0,
+						-end.length || undefined,
+					) + (params[i] ?? "")
+				);
+			})
 			.join("");
 	}
 

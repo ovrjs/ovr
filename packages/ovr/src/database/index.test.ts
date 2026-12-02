@@ -112,6 +112,33 @@ describe("sql", () => {
 		).resolves.toEqual([{ version: 1, priority: 2 }]);
 	});
 
+	test("keeps a value the enum allows, and converts to a bigint choice", async () => {
+		const db = new Database(
+			{
+				...mock().pool,
+				query: async () => ({
+					rows: [{ code: "1", version: "1", priority: 2 }],
+					fields: [
+						{ name: "code", dataTypeID: 25 },
+						{ name: "version", dataTypeID: 20 },
+						{ name: "priority", dataTypeID: 20 },
+					],
+				}),
+			},
+			[],
+		);
+
+		await expect(
+			db.sql`SELECT 1`.parse(
+				Schema.object({
+					code: Schema.enum(["1", 2]),
+					version: Schema.literal(1n),
+					priority: Schema.enum([1n, 2n]),
+				}),
+			),
+		).resolves.toEqual([{ code: "1", version: 1n, priority: 2n }]);
+	});
+
 	test("binds values and quotes tables and columns", () => {
 		const weird = new Table('we"ird', { n: Schema.bigint() });
 		const fragment = db.sql`SELECT * FROM ${db.users} WHERE ${db.users.columns.email} = ${"a'b"} AND ${weird.columns.n} > ${1n}`;

@@ -169,6 +169,12 @@ describe("Markdown", () => {
 		).toBe("0. Zero\n1. One\n");
 	});
 
+	test("an ordered list with a blank start starts at 1", async () => {
+		expect(
+			await md(h("ol", { start: "" }, h("li", null, "a"), h("li", null, "b"))),
+		).toBe("1. a\n2. b\n");
+	});
+
 	test("links and images resolve against the base", async () => {
 		expect(
 			await md(

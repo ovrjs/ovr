@@ -1,6 +1,6 @@
 import type { Context as View } from "../context/read.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
-import type { Multipart } from "../multipart/index.js";
+import { Multipart } from "../multipart/index.js";
 import {
 	Schema,
 	ShapeUtil,
@@ -525,16 +525,31 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			// the only other source is a Multipart, read one part at a time
 			form = new FormData();
 			const iter = source[Symbol.asyncIterator]();
-			/** Streamed fields a file was chosen for */
-			const chosen = new Set<string>();
+			/** Files chosen for each streamed field */
+			const chosen = new Map<string, number>();
 			/**
 			 * @param part Part of the request
 			 * @returns Issues with a streamed field's part, `null` for a part
 			 * that is no streamed field's or has no file chosen
+			 * @throws A `Multipart.Limit` for more files than the field takes
 			 */
 			const streamed = (part: Multipart.Part) => {
 				const field = part.name ? this.#field(part.name) : undefined;
-				return field?.streaming ? Form.#part(field, part, path) : null;
+				if (!field?.streaming) return null;
+
+				const problems = Form.#part(field, part, path);
+				if (problems === null) return null;
+
+				const count = (chosen.get(part.name!) ?? 0) + 1;
+				chosen.set(part.name!, count);
+				// a browser sends one file, or as many as `max()`
+				if (
+					count >
+					(base(field.def).type === "array" ? FieldSchema.most(field) : 1)
+				)
+					throw new Multipart.Limit("Too Many Files");
+
+				return problems;
 			};
 
 			// a failure ends the parts, which also stops the upload
@@ -552,7 +567,6 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 						} else if (field.streaming) {
 							const problems = streamed(part);
 							if (problems === null) continue;
-							chosen.add(part.name);
 							if (problems) {
 								append(issues, problems);
 								continue;
@@ -663,8 +677,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		if (field.type !== "file") return;
 		if (!part.filename) return null;
 		const def = base(field.def);
-		// each file of `multiple()` is checked as one, its count is not
-		// known until the stream ends
+		// each file of `multiple()` is checked as one, and counted as it
+		// arrives
 		return (def.type === "array" ? def.item : field).parse(
 			new File([], part.filename, { type: part.type ?? "" }),
 			[...path, part.name!],

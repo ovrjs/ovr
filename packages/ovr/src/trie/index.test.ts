@@ -129,6 +129,18 @@ test("/*", () => {
 	expect(result.params).toStrictEqual({ "*": "whatever" });
 });
 
+test("a dot before a parameter stays in its segment", () => {
+	const trie = new Trie()
+		.add(Route.get("/files/.:name").use(() => "dot"))
+		.add(Route.get("/files/:file/raw").use(() => "raw"));
+
+	expect(trie.find("GET/files/.env")?.params).toStrictEqual({ name: "env" });
+	expect(trie.find("GET/files/readme")).toBeNull();
+	expect(trie.find("GET/files/readme/raw")?.params).toStrictEqual({
+		file: "readme",
+	});
+});
+
 test("conflicting param names at same segment throw", () => {
 	const trie = new Trie().add(Route.get("/:id").use(() => "/:id"));
 

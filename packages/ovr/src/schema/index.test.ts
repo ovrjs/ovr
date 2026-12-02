@@ -139,6 +139,9 @@ describe("Primitive schemas", () => {
 
 		expect(valid(schema.parse("a"))).toBe("a");
 		expect(invalid(schema.parse("c"))[0]?.expected).toBe('"a" | "b"');
+		expect(invalid(Schema.enum([1n, 2n]).parse("1"))[0]?.expected).toBe(
+			"1n | 2n",
+		);
 	});
 
 	test("instance validates constructor", () => {

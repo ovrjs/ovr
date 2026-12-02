@@ -496,7 +496,7 @@ export const search = Route.get("/search")
 
 ## Streaming
 
-To stream uploads, mark a file field with `.stream()`. `Context.data()` will validate the non-streamed fields first, then expose the current and remaining multipart parts on `result.stream`. Each file is checked by its name and type, such as with `accept()`, before its body is read, and the stream holds only the parts of streamed fields that pass.
+To stream uploads, mark a file field with `.stream()`. `Context.data()` will validate the non-streamed fields first, then expose the current and remaining multipart parts on `result.stream`. Each file is checked by its name and type, such as with `accept()`, before its body is read, and the stream holds only the parts of streamed fields that pass. A field takes one file, or with `multiple()` as many as its `max()`, and a request with more throws a `Multipart.Limit` from the stream. Its `min()` is not checked, since the files are counted only as they arrive.
 
 ```tsx
 import { upload } from "./upload";
