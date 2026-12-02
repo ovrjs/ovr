@@ -1031,6 +1031,25 @@ describe("Mcp", () => {
 		});
 	});
 
+	test("instructions that name a tool are written when an agent asks", async () => {
+		// made before the route it names, as a module in an import cycle would
+		const mcp = new Mcp({
+			instructions: () => `Call ${notes.tool.name()} first.`,
+		});
+		const notes = Route.get("/notes")
+			.describe("List notes")
+			.use(() => "notes");
+		const app = new App().use(mcp, notes);
+		const res = await app.fetch(
+			"http://localhost/mcp",
+			request("server/discover", {}, {}),
+		);
+
+		expect((await res.json()).result.instructions).toBe(
+			"Call get_notes first.",
+		);
+	});
+
 	test("routes become tools", async () => {
 		const { rpc } = setup();
 		const { body } = await rpc("tools/list");

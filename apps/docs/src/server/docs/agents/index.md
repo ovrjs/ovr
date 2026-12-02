@@ -88,17 +88,17 @@ const mcp = new Mcp({
 app.use(mcp);
 ```
 
-| Option         | Default        | Purpose                                                     |
-| -------------- | -------------- | ----------------------------------------------------------- |
-| `name`         | The app's host | Server name shown in clients                                |
-| `title`        | None           | Name shown to people, where `name` is one a program reads   |
-| `version`      | `1.0.0`        | Version of the app                                          |
-| `description`  | None           | What the app is, in a sentence                              |
-| `websiteUrl`   | None           | Address of the app's site                                   |
-| `icons`        | None           | Icons clients show: `[{ src, mimeType, sizes, theme }]`     |
-| `instructions` | None           | Guidance for agents on how to use the app                   |
-| `path`         | `/mcp`         | Endpoint path, a fixed path of the app's own                |
-| `auth`         | None           | `Auth` service agents sign in with, see [Sign in](#sign-in) |
+| Option         | Default        | Purpose                                                        |
+| -------------- | -------------- | -------------------------------------------------------------- |
+| `name`         | The app's host | Server name shown in clients                                   |
+| `title`        | None           | Name shown to people, where `name` is one a program reads      |
+| `version`      | `1.0.0`        | Version of the app                                             |
+| `description`  | None           | What the app is, in a sentence                                 |
+| `websiteUrl`   | None           | Address of the app's site                                      |
+| `icons`        | None           | Icons clients show: `[{ src, mimeType, sizes, theme }]`        |
+| `instructions` | None           | Guidance for agents on how to use the app, see [Guide](#guide) |
+| `path`         | `/mcp`         | Endpoint path, a fixed path of the app's own                   |
+| `auth`         | None           | `Auth` service agents sign in with, see [Sign in](#sign-in)    |
 
 ### Tools
 
@@ -234,6 +234,8 @@ const guide = Route.get("/guide")
 
 app.use(new Mcp({ instructions }), guide);
 ```
+
+Instructions that name a route's tool are a function, as a route's [description](/route#describe) is. It is called when an agent asks, once every route exists: ``instructions: () => `Start with ${guide.tool.name()}.` ``.
 
 ### Sign in
 

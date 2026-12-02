@@ -1351,13 +1351,18 @@ describe("chained routes", () => {
 		);
 
 		// a value cannot leave its segment as a dot segment or by being empty
-		for (const name of ["..", ".", ""])
+		for (const name of ["..", "."])
 			expect(() =>
 				Route.get("/users/:id/delete").url({ params: { id: name } }),
-			).toThrow("cannot be a path segment");
+			).toThrow(
+				`Route "/users/:id/delete": parameter "id" cannot be "${name}", it would change the path`,
+			);
+		expect(() =>
+			Route.get("/users/:id/delete").url({ params: { id: "" } }),
+		).toThrow('Route "/users/:id/delete": parameter "id" is empty');
 		expect(() =>
 			Route.get("/files/*").url({ params: { "*": "../../admin" } }),
-		).toThrow("cannot be a path segment");
+		).toThrow('Route "/files/*": parameter "*" cannot be ".."');
 		// an encoded dot stays text
 		expect(page.url({ params: { name: "%2e%2e" } })).toBe("/hello/%252e%252e");
 		// a wildcard after other text

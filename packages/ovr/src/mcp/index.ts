@@ -105,8 +105,12 @@ export namespace Mcp {
 		/** Icons clients show beside the app, each a URL with its type and sizes */
 		readonly icons?: readonly Mcp.Icon[];
 
-		/** Guidance for agents on how to use the app */
-		readonly instructions?: string;
+		/**
+		 * Guidance for agents on how to use the app. Guidance that names a
+		 * route's tool is a function, called when an agent asks, once every
+		 * route exists, as a route's `describe` is.
+		 */
+		readonly instructions?: string | (() => string);
 
 		/**
 		 * Path of the MCP endpoint.
@@ -633,9 +637,12 @@ export class Mcp<P extends string = string> {
 
 	/** @returns Server capabilities and instructions */
 	#server() {
+		const { instructions } = this.#options;
+
 		return {
 			capabilities: { tools: {} },
-			instructions: this.#options.instructions,
+			instructions:
+				typeof instructions === "function" ? instructions() : instructions,
 		};
 	}
 

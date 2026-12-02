@@ -951,11 +951,13 @@ export class Route<
 		const path = params
 			? this.pattern.replace(parameters, (_, name?: string) =>
 					name
-						? Route.#segment(String(params[name]!))
+						? this.#segment(String(params[name]!), name)
 						: // the wildcard keeps its slashes, each of its segments is encoded
 							String(params["*"]!)
 								.split("/")
-								.map((segment) => (segment ? Route.#segment(segment) : segment))
+								.map((segment) =>
+									segment ? this.#segment(segment, "*") : segment,
+								)
 								.join("/"),
 				)
 			: this.pattern;
@@ -986,14 +988,15 @@ export class Route<
 
 	/**
 	 * @param value Parameter value
+	 * @param name Parameter name
 	 * @returns The value encoded as one segment
 	 * @throws When it would not stay in its segment: empty, `.`, or `..`,
 	 * which a URL resolves away
 	 */
-	static #segment(value: string) {
+	#segment(value: string, name: string) {
 		if (value === "" || value === "." || value === "..")
 			throw new TypeError(
-				`Route parameter "${value}" cannot be a path segment, it would change the path`,
+				`Route "${this.pattern}": parameter "${name}" ${value ? `cannot be "${value}", it would change the path` : "is empty"}`,
 			);
 		return encodeURIComponent(value);
 	}

@@ -187,6 +187,33 @@ const page = Route.get("/hello/:name").use(() => {
 });
 ```
 
+## Link between modules
+
+Link to a route by importing it and using its components or `url`, never an address written out, so a changed pattern changes every link, and a missing parameter is a type error:
+
+```tsx
+// posts.tsx
+import { edit } from "./edit.js";
+import { home } from "./home.js";
+import { Layout } from "./layout.js";
+
+export const post = Route.get("/posts/:id").use((c) => (
+	<Layout>
+		<home.Anchor>Home</home.Anchor>
+		{/* <a href="/posts/1/edit?tab=photos#top"> */}
+		<edit.Anchor
+			params={{ id: c.params.id }}
+			search={{ tab: "photos" }}
+			hash="top"
+		>
+			Edit
+		</edit.Anchor>
+	</Layout>
+));
+```
+
+Routes that link to each other, and a layout that links to them, import each other in a cycle. That is fine while another module's route is only read inside a handler or a component, which run once every module has loaded. Read at a module's top level, such as in a list `const nav = [home, posts]`, it may not exist yet, and the module throws `Cannot access 'home' before initialization`. Build such a list in a function, and give [`describe`](#describe) and the MCP endpoint's [`instructions`](/agents#mcp) a function when they name another route.
+
 ## Describe
 
 `describe` explains what the route does for AI agents. Only described routes are served to agents that connect to the app's [MCP endpoint](/agents) or use the page's forms, as tools and, for GET routes, as pages to read; the description says when to use them. Write it for a reader who sees the route without your UI.
