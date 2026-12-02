@@ -1774,6 +1774,15 @@ class FieldSchema<
 		return {
 			Description,
 			Issue,
+			props: {
+				id: control.id,
+				name: control.name,
+				required: control.required,
+				autofocus: control.autofocus || undefined,
+				"aria-invalid": control["aria-invalid"] || undefined,
+				"aria-describedby": control["aria-describedby"],
+				toolparamdescription: control.toolparamdescription,
+			},
 			Root: (data: Field.Component.Root = {}) =>
 				hidden ? Fragment(data) : jsx("div", data),
 			Label: (data: Field.Component.Label = {}) =>
@@ -2580,6 +2589,21 @@ export namespace Field {
 						readonly state?: Field.State<S> | undefined;
 					});
 
+		/**
+		 * What a field gives its control: spread on a control of your own,
+		 * such as a `<select>` for a number, so the field's label,
+		 * description, and issue name it.
+		 */
+		export type Attributes = {
+			readonly id: string | undefined;
+			readonly name: string;
+			readonly required: boolean | undefined;
+			readonly autofocus: boolean | undefined;
+			readonly "aria-invalid": "true" | undefined;
+			readonly "aria-describedby": string | undefined;
+			readonly toolparamdescription: string | undefined;
+		};
+
 		/** Root element for the Field component */
 		export type Root = JSX.IntrinsicElements["div"];
 
@@ -2708,6 +2732,9 @@ export namespace Field {
 							/** The select's options */
 							options: V;
 
+							/** What the select gives its control, for a control of your own */
+							props: Component.Attributes;
+
 							/**
 							 * @param props Root props
 							 * @returns Root container div
@@ -2774,6 +2801,9 @@ export namespace Field {
 							}
 						: // regular input
 							{
+								/** What the input gives its control, for a control of your own */
+								props: Component.Attributes;
+
 								/**
 								 * @param props Root props
 								 * @returns Root container div
@@ -2794,6 +2824,9 @@ export namespace Field {
 							}
 					: // textarea
 						{
+							/** What the textarea gives its control, for a control of your own */
+							props: Component.Attributes;
+
 							/**
 							 * @param props Root props
 							 * @returns Root container div

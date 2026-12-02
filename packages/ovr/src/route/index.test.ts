@@ -938,6 +938,59 @@ describe("a refused submission", () => {
 		]);
 	});
 
+	test("a control of your own takes the field's attributes", async () => {
+		const cook = Route.post("/cooks")
+			.fields({ rating: Field.number().int().min(1).max(5) })
+			.use(async (c) => {
+				const result = await c.data();
+				return result.issues ? c.redirect(result.url, 303) : c.text("ok");
+			});
+		const page = Route.get("/cook").use(() =>
+			jsx(cook.Form, {
+				children: (form) => {
+					const rating = form.component({ name: "rating" });
+					return [
+						jsx(rating.Label, {}),
+						// stars for a number
+						jsx("select", {
+							...rating.props,
+							children: ["1", "5"].map((value) =>
+								jsx("option", { value, children: value }),
+							),
+						}),
+						jsx(rating.Issue, {}),
+					];
+				},
+			}),
+		);
+		const app = new App().use(cook, page);
+		const body = new FormData();
+		body.set("rating", "9");
+		const refused = await app.fetch(
+			new Request("http://localhost/cooks?_return=%2Fcook", {
+				method: "POST",
+				body,
+				headers: { origin: "http://localhost" },
+			}),
+		);
+		const html = await (
+			await app.fetch(
+				new URL(refused.headers.get("location")!, "http://localhost"),
+				{
+					headers: {
+						cookie: refused.headers.getSetCookie()[0]!.split(";", 1)[0]!,
+					},
+				},
+			)
+		).text();
+
+		expect(html).toContain('<label for="post_cooks-rating">');
+		expect(html).toContain(
+			'<select id="post_cooks-rating" name="rating" required autofocus aria-invalid="true" aria-describedby="post_cooks-rating-issue">',
+		);
+		expect(html).toContain('id="post_cooks-rating-issue"');
+	});
+
 	test("a page's forms with a field of one name have IDs of their own", async () => {
 		const html = await (await app.fetch("http://localhost/items")).text();
 		const ids = Array.from(html.matchAll(/ id="([^"]+)"/g), ([, id]) => id);

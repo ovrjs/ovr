@@ -52,6 +52,7 @@ const update = Route.post("/posts/:id")
 
 - **`label()`, `describe()`, `hint()`:** `label()` names the field. `describe()` says how to fill it in, shown under the control. `hint()` is what people read in place of a description written for agents.
 - **`values`:** `<route.Form values={record} />` fills the fields to edit a record.
+- **Controls of your own:** `form.component({ name }).props` is what a field gives its control, its `id`, `name`, `required`, and ARIA attributes, to spread on a control of your own, such as `<select {...rating.props}>` for a number.
 - **`result.updates`** is what a request sets, to update a record with: each field sent, `null` for one sent empty, and nothing for one left out.
 - **`result.invalid(messages)`** puts issues found after parsing, such as a database constraint, on fields: `c.redirect((await result.invalid({ email: "Already registered" })).url, 303)`.
 - **`route.issues(c, params)`** reads whether a submission to the route's form was refused, for the page around the form.

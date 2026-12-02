@@ -164,6 +164,7 @@ Give the `Form` a function to lay the fields out yourself. It is given the form'
 - `form.Fields` renders all the fields
 - `form.Field` renders one field by `name` (each key in the shape)
 - `form.component({ name })` exposes the low-level field components for more customization, for example if you need to change the position of the label or input
+- `form.component({ name }).props` is what a field gives its control: its `id`, `name`, `required`, and the attributes that tie it to its description and issue. Spread it on a control of your own, such as a `<select>` of stars for a number, `<select {...rating.props}>`, and the field's `Label` and `Issue` still name it. A radio or checkbox group and a list have a control for each option or row, so they have none
 - `form.issues` and `form.values` are what a refused submission found and sent, `undefined` without one
 
 Routes that share fields can share the component that lays them out. Give it the parts, typed by the fields they have, such as `form: Field.Bound<typeof fields>`, and render `<props.form.Field name="title" />`.
