@@ -19,6 +19,7 @@
     "api-pass",
     "bun-sqlstate",
     "control-props",
-    "linking"
+    "linking",
+    "regressions"
   ]
 }
