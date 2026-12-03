@@ -968,15 +968,16 @@ export class Route<
 				`Route path "${path}" would start with "//", which is read as another host`,
 			);
 		const { search, hash } = options ?? {};
+		// use the value as the init
+		const query = String(
+			new URLSearchParams(
+				search as ConstructorParameters<typeof URLSearchParams>[0],
+			),
+		);
 
 		return (path +
-			(search
-				? // use the value as the init
-					"?" +
-					new URLSearchParams(
-						search as ConstructorParameters<typeof URLSearchParams>[0],
-					)
-				: "") +
+			// an empty search adds nothing
+			(query && "?" + query) +
 			(hash
 				? // adding # prefix if not present matches the URL setter:
 					// https://developer.mozilla.org/en-US/docs/Web/API/URL/hash

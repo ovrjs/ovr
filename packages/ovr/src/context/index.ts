@@ -464,7 +464,10 @@ export class Context<
 				try {
 					const url = new URL(from, this.url);
 
-					if (url.origin !== this.url.origin) return;
+					// a path that starts with `//` is another host's once it is
+					// written without its origin
+					if (url.origin !== this.url.origin || url.pathname.startsWith("//"))
+						return;
 					for (const param of FormSchema.params) url.searchParams.delete(param);
 
 					return url;
