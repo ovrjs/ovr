@@ -1,5 +1,12 @@
 # ovr
 
+## 7.0.0-next.94
+
+### Patch Changes
+
+- 746e93b: - `url()` and the components add no `?` for a `search` that is empty.
+  - `result.back`, and a refused submission's `url`, never take a page whose path starts with `//`.
+
 ## 7.0.0-next.93
 
 ### Patch Changes
