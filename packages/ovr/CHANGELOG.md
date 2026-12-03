@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.93
+
+### Patch Changes
+
+- 9697ed8: - A valid `c.data()` result has `back`, the page the form was sent from when it is of this origin, to redirect to when a form is on more than one page.
+
 ## 7.0.0-next.92
 
 ### Patch Changes
