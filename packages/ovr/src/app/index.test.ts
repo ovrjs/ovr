@@ -210,6 +210,20 @@ test("a route with a Unicode path can be fetched using its own URL", async () =>
 	expect(await (await app.fetch(url)).text()).toBe("menu");
 });
 
+test("a percent escape matches in either case", async () => {
+	const app = new App().use(
+		Route.get("/café").use((c) => c.text("menu")),
+		Route.get("/na%c3%afve/:id").use((c) => c.text(c.params.id)),
+	);
+
+	expect(await (await app.fetch("https://example.com/caf%c3%a9")).text()).toBe(
+		"menu",
+	);
+	expect(
+		await (await app.fetch("https://example.com/na%C3%AFve/%c3%a9")).text(),
+	).toBe("é");
+});
+
 test("GET /wild/*", async () => {
 	const res = await appFetch("/wild/hello/");
 	const json = await res.json();

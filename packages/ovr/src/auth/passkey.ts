@@ -1,5 +1,5 @@
 import type { Context as ContextType } from "../context/index.js";
-import { Field, Form as FormSchema, forms } from "../form/index.js";
+import { Field, forms } from "../form/index.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
 import { Route, element } from "../route/index.js";
 import { Schema } from "../schema/index.js";
@@ -177,63 +177,53 @@ export class Passkey {
 					fields: options.fields,
 				}),
 			);
-		/** The page to return to, as a route's own form names it */
-		const back = () => {
-			if (!options.page) return;
-
-			const target = new URL(options.page);
-			for (const param of FormSchema.params) target.searchParams.delete(param);
-			return target.pathname + target.search + target.hash;
-		};
 		const Form: Passkey.Component<Pattern> = Object.assign(
 			(props: Parameters<Route.Form<Pattern>>[0]) =>
-				Route[element](route as never, {
-					...props,
-					...(options.page && {
-						search: [
-							...new URLSearchParams(props.search as never),
-							[FormSchema.params[0], back()!],
-						] as [string, string][],
-					}),
-					children: [
-						props.children ?? [
-							// the route's own fields: what is filled in, and the hidden
-							// ones the ceremony fills. No submission is kept for them
-							jsx(forms.get(route)?.bind().Fields ?? Fragment, {}),
-							jsx("button", {
-								children:
-									options.submit ??
-									(method === "register" ? "Create account" : "Log in"),
+				Route[element](
+					route as never,
+					{
+						...props,
+						children: [
+							props.children ?? [
+								// the route's own fields: what is filled in, and the hidden
+								// ones the ceremony fills. No submission is kept for them
+								jsx(forms.get(route)?.bind().Fields ?? Fragment, {}),
+								jsx("button", {
+									children:
+										options.submit ??
+										(method === "register" ? "Create account" : "Log in"),
+								}),
+							],
+							// a supplied Issue component takes precedence over this accessible fallback
+							Form.Issue({ "data-passkey-fallback": true }),
+							async () =>
+								jsx("script", {
+									id: `passkey-${crypto.randomUUID()}`,
+									type: "module",
+									// whole, so a `<base>` added to the page cannot load another
+									src: new URL(Passkey.client.url(), this.#auth.options.origin)
+										.href,
+									nonce: options.nonce,
+									"data-passkey": method,
+									"data-endpoint": options.endpoint,
+									"data-bootstrap": await seal(
+										method,
+										// the form's own params, checked by its props type
+										route.url({ params: props.params } as never),
+									),
+									...(options.confirm && {
+										"data-confirm": await seal("login", options.confirm.action),
+										"data-confirm-endpoint": options.confirm.endpoint,
+										"data-confirm-action": options.confirm.action,
+									}),
+								}),
+							jsx("noscript", {
+								children: "JavaScript is required for authentication.",
 							}),
 						],
-						// a supplied Issue component takes precedence over this accessible fallback
-						Form.Issue({ "data-passkey-fallback": true }),
-						async () =>
-							jsx("script", {
-								id: `passkey-${crypto.randomUUID()}`,
-								type: "module",
-								// whole, so a `<base>` added to the page cannot load another
-								src: new URL(Passkey.client.url(), this.#auth.options.origin)
-									.href,
-								nonce: options.nonce,
-								"data-passkey": method,
-								"data-endpoint": options.endpoint,
-								"data-bootstrap": await seal(
-									method,
-									// the form's own params, checked by its props type
-									route.url({ params: props.params } as never),
-								),
-								...(options.confirm && {
-									"data-confirm": await seal("login", options.confirm.action),
-									"data-confirm-endpoint": options.confirm.endpoint,
-									"data-confirm-action": options.confirm.action,
-								}),
-							}),
-						jsx("noscript", {
-							children: "JavaScript is required for authentication.",
-						}),
-					],
-				}),
+					},
+					options.page,
+				),
 			{
 				Issue: (props: JSX.IntrinsicElements["p"]) =>
 					jsx("p", {

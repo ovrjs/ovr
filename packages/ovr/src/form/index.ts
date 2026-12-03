@@ -98,6 +98,18 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	static readonly params = ["_return", "_form"] as const;
 
 	/**
+	 * @param url URL to remove the form's own params from
+	 * @returns The URL, its search as it was written when it has none of them,
+	 * since a delete writes the whole search again
+	 */
+	static clean(url: URL) {
+		for (const param of Form.params)
+			if (url.searchParams.has(param)) url.searchParams.delete(param);
+
+		return url;
+	}
+
+	/**
 	 * Cookie that keeps a refused submission. Only this host can set it, not
 	 * another subdomain or an insecure page
 	 */

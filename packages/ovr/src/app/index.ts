@@ -252,6 +252,8 @@ export class App {
 	 * @returns The matched route and its decoded parameters
 	 */
 	#find(method: string, pathname: string) {
+		pathname = Trie.escapes(pathname);
+
 		const match =
 			this.#trie.find(method + pathname) ??
 			(method === Method.head

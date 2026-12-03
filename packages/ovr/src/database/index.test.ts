@@ -117,11 +117,23 @@ describe("sql", () => {
 			{
 				...mock().pool,
 				query: async () => ({
-					rows: [{ code: "1", version: "1", priority: 2 }],
+					rows: [
+						{
+							code: "1",
+							version: "1",
+							priority: 2,
+							scaled: "9007199254740993.00",
+							total: "5.00",
+							part: "5.50",
+						},
+					],
 					fields: [
 						{ name: "code", dataTypeID: 25 },
 						{ name: "version", dataTypeID: 20 },
 						{ name: "priority", dataTypeID: 20 },
+						{ name: "scaled", dataTypeID: 1700 },
+						{ name: "total", dataTypeID: 1700 },
+						{ name: "part", dataTypeID: 1700 },
 					],
 				}),
 			},
@@ -134,9 +146,22 @@ describe("sql", () => {
 					code: Schema.enum(["1", 2]),
 					version: Schema.literal(1n),
 					priority: Schema.enum([1n, 2n]),
+					// a numeric with a scale writes its zeros
+					scaled: Schema.literal(9007199254740993n),
+					total: Schema.bigint(),
+					part: Schema.string(),
 				}),
 			),
-		).resolves.toEqual([{ code: "1", version: 1n, priority: 2n }]);
+		).resolves.toEqual([
+			{
+				code: "1",
+				version: 1n,
+				priority: 2n,
+				scaled: 9007199254740993n,
+				total: 5n,
+				part: "5.50",
+			},
+		]);
 	});
 
 	test("binds values and quotes tables and columns", () => {

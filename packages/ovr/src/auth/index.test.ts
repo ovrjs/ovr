@@ -1283,6 +1283,21 @@ describe("configured passkey callbacks", () => {
 		);
 		const page = await app.fetch(`${origin}/login`);
 		const html = await page.text();
+		// the form takes a search as a route's own does
+		expect(
+			await (
+				await new App()
+					.use(
+						auth,
+						Route.get("/account").use((c) =>
+							jsx(auth.forms(c).add.Form, {
+								search: { tab: undefined, page: 2 },
+							}),
+						),
+					)
+					.fetch(`${origin}/account`)
+			).text(),
+		).toMatch(/<form action="[^"?]+\?page=2&amp;_return=%2Faccount"/);
 		const cookie = page.headers
 			.getSetCookie()
 			.map((v) => v.split(";")[0])

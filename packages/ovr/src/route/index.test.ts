@@ -267,6 +267,38 @@ describe("Route schema helpers", () => {
 			"/submit?q=a+b&page=2",
 		);
 		expect(submit.url({ search: { page: undefined } })).toBe("/submit");
+		// the page's search is kept as it was written
+		expect(
+			await post(
+				"?_return=" + encodeURIComponent("/list?q=two%20words&preview"),
+			),
+		).toBe("http://localhost:5173/list?q=two%20words&preview");
+	});
+
+	test("a form on another page keeps a generator's search, and the page's search as written", async () => {
+		const save = Route.post("/save")
+			.fields({ title: Field.text() })
+			.use(() => {});
+		const entries = function* (): Generator<[string, string]> {
+			yield ["view", "grid"];
+			yield ["tag", "a"];
+			yield ["tag", "b"];
+		};
+		const app = new App().use(
+			save,
+			Route.get("/list").use(() => jsx(save.Form, { search: entries() })),
+		);
+		const html = await (
+			await app.fetch("http://localhost:5173/list?q=two%20words&preview")
+		).text();
+		const action = /<form[^>]* action="([^"]+)"/
+			.exec(html)![1]!
+			.replaceAll("&amp;", "&");
+
+		expect(action).toBe(
+			"/save?view=grid&tag=a&tag=b&_return=" +
+				encodeURIComponent("/list?q=two%20words&preview"),
+		);
 	});
 
 	test("invalid POST schema parse prefers same-origin _return query", async () => {

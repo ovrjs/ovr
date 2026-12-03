@@ -175,6 +175,18 @@ describe("Markdown", () => {
 		).toBe("1. a\n2. b\n");
 	});
 
+	test("an ordered list's start is read as an integer", async () => {
+		expect(await md(h("ol", { start: "1e2" }, h("li", null, "a")))).toBe(
+			"1. a\n",
+		);
+		expect(await md(h("ol", { start: " 7 " }, h("li", null, "a")))).toBe(
+			"7. a\n",
+		);
+		expect(await md(h("ol", { start: "x" }, h("li", null, "a")))).toBe(
+			"1. a\n",
+		);
+	});
+
 	test("links and images resolve against the base", async () => {
 		expect(
 			await md(

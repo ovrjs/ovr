@@ -134,6 +134,18 @@ export class Trie {
 	}
 
 	/**
+	 * The URL parser keeps an escape as it was sent, and `%c3` is `%C3`.
+	 *
+	 * @param path Path or pattern
+	 * @returns It with each percent escape in upper case, as the parser writes its own
+	 */
+	static escapes(path: string) {
+		return path.includes("%")
+			? path.replace(/%[\da-f]{2}/gi, (escape) => escape.toUpperCase())
+			: path;
+	}
+
+	/**
 	 * A request's path is percent-encoded as the URL parser writes it, such as
 	 * `/caf%C3%A9` for `/café`, so the pattern's other text is encoded the same
 	 * way, and its parameters' names are kept.
@@ -144,7 +156,7 @@ export class Trie {
 	static #encode(pattern: string) {
 		const params = pattern.match(Trie.#param) ?? [];
 
-		return pattern
+		return Trie.escapes(pattern)
 			.split(Trie.#param)
 			.map((part, i) => {
 				if (!part) return params[i] ?? "";

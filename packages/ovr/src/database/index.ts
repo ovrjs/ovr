@@ -459,13 +459,20 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 	static #number(def: Schema.Def): Convert | undefined {
 		const base = Sql.#base(def);
 
+		/** The digits of integer text, a `numeric` with a scale writes `5.00` */
+		const digits = (value: unknown) =>
+			/^(-?\d+)(?:\.0+)?$/.exec(String(value))?.[1];
+
 		// numbers beyond 2^53 were already rounded by the driver
 		if (base.type === "bigint")
-			return (value) =>
-				(typeof value === "string" && /^-?\d+$/.test(value)) ||
-				Number.isSafeInteger(value)
-					? BigInt(value as string | number)
-					: value;
+			return (value) => {
+				if (typeof value === "string") {
+					const text = digits(value);
+					return text === undefined ? value : BigInt(text);
+				}
+
+				return Number.isSafeInteger(value) ? BigInt(value as number) : value;
+			};
 
 		const numeric = (value: unknown) =>
 			typeof value === "string" ||
@@ -489,8 +496,8 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 			const number = exact(value);
 			if (allowed.includes(number)) return number;
 
-			const text = String(value);
-			if (/^-?\d+$/.test(text) && allowed.includes(BigInt(text)))
+			const text = digits(value);
+			if (text !== undefined && allowed.includes(BigInt(text)))
 				return BigInt(text);
 
 			return value;

@@ -468,9 +468,8 @@ export class Context<
 					// written without its origin
 					if (url.origin !== this.url.origin || url.pathname.startsWith("//"))
 						return;
-					for (const param of FormSchema.params) url.searchParams.delete(param);
 
-					return url;
+					return FormSchema.clean(url);
 				} catch {
 					// not an address
 				}
@@ -487,8 +486,7 @@ export class Context<
 				let url = back();
 
 				if (!url) {
-					url = new URL(this.url);
-					for (const param of FormSchema.params) url.searchParams.delete(param);
+					url = FormSchema.clean(new URL(this.url));
 				}
 
 				// an agent is given the issues, and renders no page

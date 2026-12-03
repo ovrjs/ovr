@@ -1041,13 +1041,15 @@ export class Route<
 	 * @template Pattern Route pattern
 	 * @param route Route the form submits to
 	 * @param props The form's props
-	 * @returns The `<form>`, with no page to return to and nothing of a request
+	 * @param page The page the form is on, if it returns there
+	 * @returns The `<form>`, with nothing of a request
 	 */
 	static [element]<Pattern extends string>(
 		route: Route<Pattern>,
 		props: Parameters<Route.Form<Pattern>>[0],
+		page?: URL,
 	) {
-		return Route.#form(route, props);
+		return Route.#form(route, props, page);
 	}
 
 	/**
@@ -1070,25 +1072,20 @@ export class Route<
 		page?: URL,
 		fields?: JSX.Element,
 	) {
-		let query: URLSearchParams | undefined;
+		// read once, an iterable such as a generator has no second pass
+		const query = Route.#query(search);
 
 		if (route.method === Method.post && page) {
-			const target = new URL(page);
-
-			for (const param of FormSchema.params) {
-				target.searchParams.delete(param);
-			}
-
+			const target = FormSchema.clean(new URL(page));
 			const back = target.pathname + target.search + target.hash;
 
 			// a form that posts to the page it is on already returns there
 			if (
 				back !==
-				route.url({ params, search, hash } as Route.URLOptions<
+				route.url({ params, search: query, hash } as Route.URLOptions<
 					ExtractParams<Pattern>
 				>)
 			) {
-				query = Route.#query(search);
 				query.set(FormSchema.params[0], back);
 			}
 		}
@@ -1096,11 +1093,9 @@ export class Route<
 		const tool = route[tooled] ? route.tool : undefined;
 
 		return jsx("form", {
-			action: route.url({
-				params,
-				search: query ?? search,
-				hash,
-			} as Route.URLOptions<ExtractParams<Pattern>>),
+			action: route.url({ params, search: query, hash } as Route.URLOptions<
+				ExtractParams<Pattern>
+			>),
 			method: route.method,
 			enctype: route.method === Method.post ? Mime.type.mp : undefined,
 			// default to the fields, if any, and a submit button, so a form
