@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.95
+
+### Patch Changes
+
+- 3924281: - `search` in `url()`, `Anchor`, `Form`, and `Button` takes an object with numbers, and leaves out a value that is `undefined`: `list.url({ search: { q, page: 2 } })`.
+
 ## 7.0.0-next.94
 
 ### Patch Changes
