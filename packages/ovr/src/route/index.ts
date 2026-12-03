@@ -454,7 +454,8 @@ export namespace Route {
 			// Iterable is more accurate than the built in string[][] + URLSearchParams
 			// https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/2070
 			| Iterable<[string, string]>
-			| Record<string, string>
+			// a value that is `undefined` is left out
+			| { readonly [name: string]: Route.URLParam | undefined }
 			| undefined;
 
 		/**
@@ -968,12 +969,7 @@ export class Route<
 				`Route path "${path}" would start with "//", which is read as another host`,
 			);
 		const { search, hash } = options ?? {};
-		// use the value as the init
-		const query = String(
-			new URLSearchParams(
-				search as ConstructorParameters<typeof URLSearchParams>[0],
-			),
-		);
+		const query = String(Route.#query(search));
 
 		return (path +
 			// an empty search adds nothing
@@ -985,6 +981,22 @@ export class Route<
 					? hash
 					: "#" + hash
 				: "")) as Route.Href<Pattern, O>;
+	}
+
+	/**
+	 * @param search The `search` option
+	 * @returns Its params: an object's values as text, without the ones that
+	 * are `undefined`
+	 */
+	static #query(search: Route.URLOptions<{}>["search"]) {
+		return new URLSearchParams(
+			typeof search === "object" && !(Symbol.iterator in search)
+				? Object.entries(search).flatMap(([name, value]) =>
+						value === undefined ? [] : [[name, String(value)]],
+					)
+				: // Iterable is the init, see the type above
+					(search as string | string[][] | undefined),
+		);
 	}
 
 	/**
@@ -1076,10 +1088,7 @@ export class Route<
 					ExtractParams<Pattern>
 				>)
 			) {
-				query = new URLSearchParams(
-					// @ts-expect-error - see type above
-					search,
-				);
+				query = Route.#query(search);
 				query.set(FormSchema.params[0], back);
 			}
 		}

@@ -263,6 +263,10 @@ describe("Route schema helpers", () => {
 		expect(await post("?_return=https%3A%2F%2Fevil.example%2F")).toBe("/home");
 		expect(await post("?_return=%2F.%2F%2Fevil.example")).toBe("/home");
 		expect(submit.url({ search: new URLSearchParams() })).toBe("/submit");
+		expect(submit.url({ search: { q: "a b", page: 2, meal: undefined } })).toBe(
+			"/submit?q=a+b&page=2",
+		);
+		expect(submit.url({ search: { page: undefined } })).toBe("/submit");
 	});
 
 	test("invalid POST schema parse prefers same-origin _return query", async () => {

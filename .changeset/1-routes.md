@@ -45,4 +45,5 @@ const create = Route.post("/posts").fields({ title }).use(handler);
 - **Responses:** a returned `Response` keeps each of its `Set-Cookie` headers. Content returned with a `Content-Type` such as `Text/HTML` or `text/html ; charset=utf-8` is escaped as markup.
 - **Cookies:** a quote in one cookie no longer takes in the cookie after it.
 - **Parameters in a segment:** `url()` fills a parameter that is part of a segment, such as `/file-:id`.
+- **Search:** `search` takes an object with numbers, and leaves out a value that is `undefined`. An empty search adds no `?`.
 - **Unsafe parameters:** `url()` throws for a parameter that is empty, `.`, or `..`, would leave its segment, or would make the path start with `//`. A wildcard never starts with `/`, so joining it to a folder cannot leave the folder.

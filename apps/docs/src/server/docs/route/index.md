@@ -167,7 +167,7 @@ Pass children to write the form's contents yourself; they replace the generated 
 The `Anchor`, `Button`, and `Form` components of `Route.get` and `Route.post` take these props to build the URL:
 
 - `params` - if the route's pattern has parameters, they must be passed as a prop to properly construct the URL.
-- `search` - [URLSearchParams](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams/URLSearchParams) to append to the URL, passed into `URLSearchParams` constructor to create the query string.
+- `search` - [URLSearchParams](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams/URLSearchParams) to append to the URL, passed into `URLSearchParams` constructor to create the query string. An object's values can be numbers, and one that is `undefined` is left out: `search={{ q, page: page > 1 ? page : undefined }}`.
 - `hash` - [fragment hash](https://developer.mozilla.org/en-US/docs/Web/API/URL/hash) appended with a `#` at the end of the URL.
 
 `Form` also takes `submit`, the label of its button. To fill it with a record's values, give it [`values`](/schema#edit-a-record).
