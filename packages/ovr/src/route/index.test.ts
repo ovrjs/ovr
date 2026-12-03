@@ -232,6 +232,37 @@ describe("Route schema helpers", () => {
 		expect(html.includes("_return=%252Fold")).toBe(false);
 	});
 
+	test("a valid POST has the page it was sent from, of this origin only", async () => {
+		const submit = Route.post("/submit")
+			.fields({ name: Field.text() })
+			.use(async (c) => {
+				const result = await c.data();
+				if (result.issues) return c.redirect(result.url, 303);
+
+				return c.redirect(result.back ?? "/home", 303);
+			});
+		const app = new App().use(submit);
+		const post = async (search: string) => {
+			const body = new FormData();
+			body.set("name", "a");
+			const res = await app.fetch(
+				new Request(`http://localhost:5173/submit${search}`, {
+					method: "POST",
+					body,
+					headers: { origin: "http://localhost:5173" },
+				}),
+			);
+
+			return res.headers.get("location");
+		};
+
+		expect(await post("?_return=%2Fsource%3Ftab%3Da%26_form%3Dstale")).toBe(
+			"http://localhost:5173/source?tab=a",
+		);
+		expect(await post("")).toBe("/home");
+		expect(await post("?_return=https%3A%2F%2Fevil.example%2F")).toBe("/home");
+	});
+
 	test("invalid POST schema parse prefers same-origin _return query", async () => {
 		const submit = Route.post("/submit")
 			.fields({ role: Field.radio(["reader", "admin"]) })

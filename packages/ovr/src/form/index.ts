@@ -2367,10 +2367,12 @@ export namespace Field {
 		 *
 		 * @template S Form shape
 		 * @template M Extra invalid result metadata
+		 * @template V Extra valid result metadata
 		 */
 		export type Result<
 			S extends Shape,
 			M extends object = {},
+			V extends object = {},
 		> = Schema.Parse.Result<
 			Data<S>,
 			Result.Invalid<M>,
@@ -2395,7 +2397,7 @@ export namespace Field {
 				readonly invalid: (
 					messages: Messages<S>,
 				) => Promise<Schema.Parse.Invalid & Result.Invalid<M>>;
-			}
+			} & V
 		>;
 
 		/**

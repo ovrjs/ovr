@@ -117,6 +117,14 @@ export namespace Context {
 				 * holds its fields.
 				 */
 				readonly url: URL;
+			},
+			{
+				/**
+				 * The page the form was sent from, to return to once it is
+				 * saved. A request that names none, such as an agent's or a
+				 * GET form's, has none.
+				 */
+				readonly back?: URL | undefined;
 			}
 		>
 	>;
@@ -446,6 +454,26 @@ export class Context<
 			);
 
 			/**
+			 * @returns The page the form was sent from, when the request names
+			 * one of this origin
+			 */
+			const back = () => {
+				const from = post && this.url.searchParams.get(FormSchema.params[0]);
+				if (!from) return;
+
+				try {
+					const url = new URL(from, this.url);
+
+					if (url.origin !== this.url.origin) return;
+					for (const param of FormSchema.params) url.searchParams.delete(param);
+
+					return url;
+				} catch {
+					// not an address
+				}
+			};
+
+			/**
 			 * Adds the URL to return to, and keeps what was refused for the page
 			 * there to show: in a cookie only that page is sent, named in the URL,
 			 * so nothing a person typed is in an address.
@@ -453,23 +481,12 @@ export class Context<
 			 * @template R Parse result, with its state
 			 */
 			const invalid = <R extends { state: string | undefined }>(result: R) => {
-				let url = new URL(this.url);
+				let url = back();
 
-				if (post) {
-					const returnParam = url.searchParams.get(FormSchema.params[0]);
-
-					if (returnParam) {
-						try {
-							const returnUrl = new URL(returnParam, url);
-
-							if (returnUrl.origin === url.origin) url = returnUrl;
-						} catch {
-							// invalid redirect target
-						}
-					}
+				if (!url) {
+					url = new URL(this.url);
+					for (const param of FormSchema.params) url.searchParams.delete(param);
 				}
-
-				for (const param of FormSchema.params) url.searchParams.delete(param);
 
 				// an agent is given the issues, and renders no page
 				if (!agent.get(this.req)) {
@@ -507,6 +524,7 @@ export class Context<
 			const create = result.invalid;
 
 			return Object.assign(result, {
+				back: back(),
 				invalid: async (messages: Field.Parse.Messages<Field.Shape>) => {
 					const result = await create(messages);
 					this.#agentIssues(result.issues);

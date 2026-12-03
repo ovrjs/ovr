@@ -67,4 +67,5 @@ const update = Route.post("/posts/:id")
 - **Filling from the URL:** only a GET route's form fills its fields from search params. A link such as `/account/edit?role=admin` can no longer fill in a POST form.
 - **Pickers:** a date, datetime, month, week, time, or color field checks its value's format, and that a date is a real day. Before, any text passed.
 - **Numbers:** a number field takes only decimal text, and rejects integers beyond `Number.MAX_SAFE_INTEGER` instead of rounding them.
+- **Back:** a submission that passed has `back`, the page its form was sent from, to redirect to when the form is on more than one page.
 - **Streamed files:** a `stream()` file is checked by its name and type before its body is read, each file of a `multiple()` field on its own. A field takes one file, or with `multiple()` as many as its `max()`, and more throw a `Multipart.Limit` from the stream.
