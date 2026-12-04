@@ -23,6 +23,7 @@
     "empty-search",
     "linking",
     "ml-dsa-passkeys",
+    "passkey-algorithm",
     "regressions",
     "result-back",
     "review-fixes",
