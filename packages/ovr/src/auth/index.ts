@@ -11,6 +11,7 @@ import type { Route } from "../route/index.js";
 import type { Schema } from "../schema/index.js";
 import type { Table } from "../table/index.js";
 import { Codec, Method, noStore } from "../util/index.js";
+import { COSE } from "./cbor.js";
 import { configure } from "./configure.js";
 import { Metadata } from "./metadata.js";
 import { lifetime, oauth } from "./oauth.js";
@@ -246,6 +247,8 @@ export namespace Auth {
 		readonly origin: string;
 		/** A password manager keeps a copy, so losing the device does not lose it */
 		readonly synced: boolean;
+		/** What it signs with. `ES256` is not post-quantum, the ML-DSA ones are */
+		readonly algorithm: "ES256" | "ML-DSA-44" | "ML-DSA-65";
 	}
 
 	/** An agent the user has connected */
@@ -560,6 +563,8 @@ export class Auth<
 			created: row.created,
 			origin: row.origin,
 			synced: row.backedUp,
+			// only a key of one of them is stored
+			algorithm: COSE.algorithm(Codec.Base64Url.decode(row.publicKey))!.name,
 		}));
 	};
 

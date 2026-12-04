@@ -47,6 +47,27 @@ await database.migrate([
 ]);
 
 /**
+ * @param algorithm What the passkey signs with
+ * @returns A public key of it, as a passkey's is stored
+ */
+const key = async (algorithm: AlgorithmIdentifier | EcKeyGenParams) =>
+	Buffer.from(
+		await crypto.subtle.exportKey(
+			"spki",
+			(
+				(await crypto.subtle.generateKey(algorithm, true, [
+					"sign",
+					"verify",
+				])) as CryptoKeyPair
+			).publicKey,
+		),
+	).toString("base64url");
+const keys = {
+	es256: await key({ name: "ECDSA", namedCurve: "P-256" }),
+	post: await key("ML-DSA-65"),
+};
+
+/**
  * @param id Passkey's ID
  * @param user Whose it is
  * @param created When it was made
@@ -56,14 +77,19 @@ const passkey = (
 	id: string,
 	user: string,
 	created: number,
-	more: { name?: string; origin?: string; backedUp?: boolean } = {},
+	more: {
+		name?: string;
+		origin?: string;
+		backedUp?: boolean;
+		publicKey?: string;
+	} = {},
 ) =>
 	database.sql`
 		INSERT INTO ${database.auth_credentials}
 		${database.sql.values(database.auth_credentials, {
 			id,
 			user,
-			publicKey: "key",
+			publicKey: more.publicKey ?? keys.es256,
 			counter: 0,
 			eligible: true,
 			backedUp: more.backedUp ?? false,
@@ -81,7 +107,11 @@ beforeEach(async () => {
 		"INSERT INTO users VALUES ('ross', 'ross@example.com'), ('sam', 'sam@example.com')",
 	);
 	// out of order, and one that is someone else's
-	await passkey("laptop", "ross", 200, { name: "Laptop", backedUp: true });
+	await passkey("laptop", "ross", 200, {
+		name: "Laptop",
+		backedUp: true,
+		publicKey: keys.post,
+	});
 	await passkey("first", "ross", 100, { origin: "https://localhost:5173" });
 	await passkey("sams", "sam", 150);
 });
@@ -119,8 +149,16 @@ test("lists the signed-in user's passkeys, oldest first", async () => {
 			created: 100,
 			origin: "https://localhost:5173",
 			synced: false,
+			algorithm: "ES256",
 		},
-		{ id: "laptop", name: "Laptop", created: 200, origin, synced: true },
+		{
+			id: "laptop",
+			name: "Laptop",
+			created: 200,
+			origin,
+			synced: true,
+			algorithm: "ML-DSA-65",
+		},
 	]);
 });
 

@@ -6,8 +6,8 @@ export namespace COSE {
 	export interface Algorithm {
 		/** COSE algorithm identifier */
 		readonly alg: number;
-		/** Web Crypto algorithm name */
-		readonly name: string;
+		/** Its name, Web Crypto's own for ML-DSA */
+		readonly name: "ES256" | "ML-DSA-44" | "ML-DSA-65";
 		/** SPKI header its public key follows */
 		readonly prefix: Uint8Array;
 		/** Length of the public key that follows the header */
@@ -55,7 +55,7 @@ export class COSE {
 	/** ES256, an uncompressed P-256 point, which every authenticator makes */
 	static readonly es256: COSE.Algorithm = {
 		alg: -7,
-		name: "ECDSA",
+		name: "ES256",
 		prefix: new Uint8Array([
 			0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
 			0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
@@ -64,41 +64,44 @@ export class COSE {
 		size: 64,
 	};
 
-	/**
-	 * What a passkey may sign with, the preferred first: the post-quantum
-	 * ML-DSA (RFC 9964) where the runtime's Web Crypto verifies it, then
-	 * ES256.
-	 */
-	static readonly algorithms: readonly COSE.Algorithm[] = [
-		...[
-			{
-				alg: -49,
-				name: "ML-DSA-65",
-				prefix: COSE.#header(0x12, 1952),
-				size: 1952,
-			},
-			{
-				alg: -48,
-				name: "ML-DSA-44",
-				prefix: COSE.#header(0x11, 1312),
-				size: 1312,
-			},
-		].filter(({ name }) =>
-			(
-				globalThis.SubtleCrypto as
-					| { supports?(operation: string, algorithm: string): boolean }
-					| undefined
-			)?.supports?.("verify", name),
-		),
+	/** Every algorithm a stored passkey may have, the preferred first */
+	static readonly #known: readonly COSE.Algorithm[] = [
+		{
+			alg: -49,
+			name: "ML-DSA-65",
+			prefix: COSE.#header(0x12, 1952),
+			size: 1952,
+		},
+		{
+			alg: -48,
+			name: "ML-DSA-44",
+			prefix: COSE.#header(0x11, 1312),
+			size: 1312,
+		},
 		COSE.es256,
 	];
 
 	/**
+	 * What a new passkey may sign with, the preferred first: the post-quantum
+	 * ML-DSA (RFC 9964) where the runtime's Web Crypto verifies it, then
+	 * ES256.
+	 */
+	static readonly algorithms = COSE.#known.filter(
+		(algorithm) =>
+			algorithm === COSE.es256 ||
+			(
+				globalThis.SubtleCrypto as
+					| { supports?(operation: string, algorithm: string): boolean }
+					| undefined
+			)?.supports?.("verify", algorithm.name),
+	);
+
+	/**
 	 * @param spki Public key, as SPKI
-	 * @returns The algorithm its header names, if it is one a passkey may use
+	 * @returns The algorithm its header names, if it is one a passkey may have
 	 */
 	static algorithm(spki: Uint8Array) {
-		return COSE.algorithms.find(
+		return COSE.#known.find(
 			({ prefix, size }) =>
 				spki.length === prefix.length + size &&
 				prefix.every((byte, i) => spki[i] === byte),

@@ -178,13 +178,14 @@ The form has one optional field, the passkey's name, such as "Laptop", and its b
 
 `auth.passkeys(c)` lists the signed-in user's passkeys, oldest first. Each has what tells it apart in a list:
 
-| Property  | What it holds                                                              |
-| --------- | -------------------------------------------------------------------------- |
-| `id`      | Its ID, which `remove` takes                                               |
-| `name`    | What the person called it when adding it, or `null`                        |
-| `created` | When it was made, in milliseconds                                          |
-| `origin`  | The origin it was made at. It signs in at its hostname, on any port        |
-| `synced`  | `true` when a password manager keeps a copy, so losing the device keeps it |
+| Property    | What it holds                                                              |
+| ----------- | -------------------------------------------------------------------------- |
+| `id`        | Its ID, which `remove` takes                                               |
+| `name`      | What the person called it when adding it, or `null`                        |
+| `created`   | When it was made, in milliseconds                                          |
+| `origin`    | The origin it was made at. It signs in at its hostname, on any port        |
+| `synced`    | `true` when a password manager keeps a copy, so losing the device keeps it |
+| `algorithm` | What it signs with: `"ML-DSA-65"`, `"ML-DSA-44"` or `"ES256"`              |
 
 `auth.remove(c, id)` removes one, such as for a device the person no longer has, signs them out everywhere else and disconnects their agents. An agent cannot call it. It keeps the account's last passkey, since nothing else signs in as it, and returns `false` then, or for an ID that is not one of theirs:
 
@@ -552,4 +553,4 @@ Every instance must use the same database and signing secrets. Set up network ov
 
 Auth operations enforce the configured origin: on another host, `c.session()` returns `null`, signing in or out and preparing forms throw, and Auth's endpoints answer 421. Generated POST routes also require a same-origin `Sec-Fetch-Site` or matching `Origin`, even with `App` CSRF protection disabled. Cookies are host-wide, so use one authentication system per hostname. This implementation registers an account with a discoverable passkey, adds more with [`add.Form`](#add-a-passkey), and signs a user in once with a [sign-in link](#sign-in-link) you make for them. There is no self-service recovery, such as by email.
 
-A passkey signs with the post-quantum ML-DSA (65, then 44) when the authenticator makes one and the runtime's Web Crypto verifies it, otherwise with ES256. Most authenticators make ES256 today. An account's existing passkeys keep their algorithm; to move one, add a new passkey and remove the old.
+A passkey signs with the post-quantum ML-DSA (65, then 44) when the authenticator makes one and the runtime's Web Crypto verifies it, otherwise with ES256. Most authenticators make ES256 today. An account's existing passkeys keep their algorithm, which a listed passkey's [`algorithm`](#add-a-passkey) names; to move one, add a new passkey and remove the old.
