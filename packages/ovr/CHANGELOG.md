@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.97
+
+### Patch Changes
+
+- b79b14a: Passkeys can sign with ML-DSA, the post-quantum signature algorithm. Registration offers ML-DSA-65 and ML-DSA-44 before ES256 where the runtime's Web Crypto verifies them, so an authenticator that makes one does, and every other makes ES256 as before. Existing passkeys and the tables are unchanged.
+
 ## 7.0.0-next.96
 
 ### Patch Changes
