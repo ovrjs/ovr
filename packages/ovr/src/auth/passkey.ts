@@ -79,7 +79,7 @@ export namespace Passkey {
 	);
 }
 
-/** ES256 passkeys with single-use, browser-bound ceremonies. */
+/** Passkeys, ML-DSA or ES256, with single-use, browser-bound ceremonies. */
 export class Passkey {
 	/** Weak entity tag of the browser module */
 	static readonly #etag = etag;
@@ -339,7 +339,11 @@ export class Passkey {
 						name: expected.name,
 						displayName: expected.name,
 					},
-					pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+					// an authenticator makes the first it can
+					pubKeyCredParams: COSE.algorithms.map(({ alg }) => ({
+						type: "public-key" as const,
+						alg,
+					})),
 					// an authenticator that holds one of the account's makes no other
 					...(expected.exclude?.length && {
 						excludeCredentials: expected.exclude.map((id) => ({
@@ -398,18 +402,26 @@ export class Passkey {
 
 	/**
 	 * @param value A passkey's public key, as SPKI
-	 * @returns The key, to verify its signatures
-	 * @throws {Issue} When it is not a P-256 key
+	 * @returns The key, to verify its signatures, and its algorithm
+	 * @throws {Issue} When it is not a key of an algorithm a passkey may use
 	 */
 	static async #key(value: Uint8Array<ArrayBuffer>) {
+		const algorithm = COSE.algorithm(value);
+		if (!algorithm) throw new Issue("public key");
+
 		try {
-			return await crypto.subtle.importKey(
-				"spki",
-				value,
-				{ name: "ECDSA", namedCurve: "P-256" },
-				false,
-				["verify"],
-			);
+			return {
+				algorithm,
+				key: await crypto.subtle.importKey(
+					"spki",
+					value,
+					algorithm === COSE.es256
+						? { name: "ECDSA", namedCurve: "P-256" }
+						: algorithm.name,
+					false,
+					["verify"],
+				),
+			};
 		} catch (error) {
 			if (error instanceof DOMException) throw new Issue("public key");
 			throw error;
@@ -584,7 +596,8 @@ export class Passkey {
 		)
 			throw new Issue("credential ID");
 		const key = COSE.toSPKI(data.attestedCredentialData.publicKey);
-		// Web Crypto validates that the P-256 point is on the curve before it is stored
+		// Web Crypto validates the key, such as that a P-256 point is on the
+		// curve, before it is stored
 		await Passkey.#key(key);
 		return {
 			id: credential.id,
@@ -646,13 +659,20 @@ export class Passkey {
 		const signed = new Uint8Array(bytes.length + hash.length);
 		signed.set(bytes);
 		signed.set(hash, bytes.length);
+		const { algorithm, key } = await Passkey.#key(
+			Passkey.#decode(stored.publicKey),
+		);
+		const signature = Passkey.#decode(response.signature);
 		if (
-			!(await crypto.subtle.verify(
-				{ name: "ECDSA", hash: "SHA-256" },
-				await Passkey.#key(Passkey.#decode(stored.publicKey)),
-				DER.unwrap(Passkey.#decode(response.signature)),
-				signed,
-			))
+			!(await (algorithm === COSE.es256
+				? crypto.subtle.verify(
+						{ name: "ECDSA", hash: "SHA-256" },
+						key,
+						DER.unwrap(signature),
+						signed,
+					)
+				: // ML-DSA signs the data itself, and its signature is not wrapped
+					crypto.subtle.verify(algorithm.name, key, signature, signed)))
 		)
 			throw new Issue("signature");
 		const updated = {

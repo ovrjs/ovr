@@ -103,13 +103,33 @@ async function registration(
 		credential?: string;
 	} = {},
 ) {
+	const { name } = keys.publicKey.algorithm;
 	const key = await crypto.subtle.exportKey("jwk", keys.publicKey);
-	const cose = bytes(
-		Uint8Array.of(0xa5, 1, 2, 3, alg === -7 ? 0x26 : 0x25, 0x20, 1, 0x21),
-		binary(invalid ? new Uint8Array(32) : Codec.Base64Url.decode(key.x!)),
-		Uint8Array.of(0x22),
-		binary(invalid ? new Uint8Array(32) : Codec.Base64Url.decode(key.y!)),
-	);
+	const cose = name.startsWith("ML-DSA")
+		? // an Algorithm Key Pair (RFC 9964): kty 7, alg -48 or -49, and the key
+			bytes(
+				Uint8Array.of(
+					0xa3,
+					1,
+					7,
+					3,
+					0x38,
+					name === "ML-DSA-44" ? 47 : 48,
+					0x20,
+				),
+				binary(
+					// the key follows the 22 bytes of its SPKI header
+					new Uint8Array(
+						await crypto.subtle.exportKey("spki", keys.publicKey),
+					).subarray(22, invalid ? 54 : undefined),
+				),
+			)
+		: bytes(
+				Uint8Array.of(0xa5, 1, 2, 3, alg === -7 ? 0x26 : 0x25, 0x20, 1, 0x21),
+				binary(invalid ? new Uint8Array(32) : Codec.Base64Url.decode(key.x!)),
+				Uint8Array.of(0x22),
+				binary(invalid ? new Uint8Array(32) : Codec.Base64Url.decode(key.y!)),
+			);
 	const data = bytes(
 		await hash(Codec.encode(rp)),
 		Uint8Array.of(flags),
@@ -181,10 +201,14 @@ async function assertion(
 		Uint8Array.of(flags),
 		count(counter),
 	);
-	const signature = await crypto.subtle.sign(
-		{ name: "ECDSA", hash: "SHA-256" },
-		keys.privateKey,
-		bytes(data, await hash(Codec.Base64Url.decode(json))),
+	const { name } = keys.privateKey.algorithm;
+	const post = name.startsWith("ML-DSA");
+	const signature = new Uint8Array(
+		await crypto.subtle.sign(
+			post ? name : { name: "ECDSA", hash: "SHA-256" },
+			keys.privateKey,
+			bytes(data, await hash(Codec.Base64Url.decode(json))),
+		),
 	);
 	return {
 		id,
@@ -195,7 +219,8 @@ async function assertion(
 		response: {
 			clientDataJSON: json,
 			authenticatorData: Codec.Base64Url.encode(data),
-			signature: Codec.Base64Url.encode(der(new Uint8Array(signature))),
+			// ML-DSA's is not wrapped
+			signature: Codec.Base64Url.encode(post ? signature : der(signature)),
 			userHandle:
 				handle === null ? null : Codec.Base64Url.encode(Codec.encode(handle)),
 		},
@@ -425,9 +450,10 @@ async function enrolled(
 	extra: Partial<State.Options> = {},
 	flags = 0x45,
 	counter = 0,
+	keys?: CryptoKeyPair,
 ) {
 	const state = setup(extra);
-	const keys = await pair();
+	keys ??= await pair();
 	const start = await state.start("register");
 	const response = await state.submit(
 		start,
@@ -443,6 +469,73 @@ async function enrolled(
 }
 
 describe("passkey ceremonies", () => {
+	test.each(["ML-DSA-65", "ML-DSA-44"])(
+		"registers a post-quantum %s key and verifies its signed login",
+		async (name) => {
+			const keys = (await crypto.subtle.generateKey(name, true, [
+				"sign",
+				"verify",
+			])) as CryptoKeyPair;
+			const state = await enrolled({}, 0x45, 0, keys);
+
+			// stored as Web Crypto writes it
+			expect((await state.record(id))!.publicKey).toBe(
+				Codec.Base64Url.encode(
+					new Uint8Array(await crypto.subtle.exportKey("spki", keys.publicKey)),
+				),
+			);
+
+			const sign = async (signer: CryptoKeyPair, counter: number) => {
+				const login = await state.start("login", state.cookie);
+
+				return state.submit(
+					login,
+					await assertion(login.options.challenge, signer, {
+						counter,
+						handle: state.user,
+					}),
+					"/login",
+				);
+			};
+
+			expect(await (await sign(keys, 1)).json()).toMatchObject({
+				id,
+				user: state.user,
+				counter: 1,
+			});
+			// another key's signature, and an ES256 one, are refused
+			const other = (await crypto.subtle.generateKey(name, true, [
+				"sign",
+				"verify",
+			])) as CryptoKeyPair;
+			await expect(sign(other, 2)).rejects.toThrow("signature");
+			await expect(sign(await pair(), 2)).rejects.toThrow("signature");
+		},
+	);
+
+	test("offers ML-DSA before ES256, and refuses a key of the wrong length", async () => {
+		const state = setup();
+		const start = await state.start("register");
+
+		expect(start.options.pubKeyCredParams).toEqual([
+			{ type: "public-key", alg: -49 },
+			{ type: "public-key", alg: -48 },
+			{ type: "public-key", alg: -7 },
+		]);
+
+		const keys = (await crypto.subtle.generateKey("ML-DSA-65", true, [
+			"sign",
+			"verify",
+		])) as CryptoKeyPair;
+
+		await expect(
+			state.submit(
+				start,
+				await registration(start.options.challenge, keys, { invalid: true }),
+			),
+		).rejects.toThrow("COSE key");
+	});
+
 	test("registers an actual P-256 key and verifies its signed login", async () => {
 		const state = await enrolled();
 		const login = await state.start("login", state.cookie);

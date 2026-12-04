@@ -9,7 +9,7 @@ export namespace AuthData {
 		counter: number;
 		attestedCredentialData: AttestedCredentialData | null;
 	}
-	/** Attested ES256 credential. */
+	/** Attested credential. */
 	export interface AttestedCredentialData {
 		aaguid: Uint8Array;
 		credentialId: Uint8Array;

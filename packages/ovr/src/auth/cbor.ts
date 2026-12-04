@@ -1,29 +1,138 @@
 import { Codec } from "../util/index.js";
 import { Issue } from "./issue.js";
 
+export namespace COSE {
+	/** A signature algorithm a passkey may use */
+	export interface Algorithm {
+		/** COSE algorithm identifier */
+		readonly alg: number;
+		/** Web Crypto algorithm name */
+		readonly name: string;
+		/** SPKI header its public key follows */
+		readonly prefix: Uint8Array;
+		/** Length of the public key that follows the header */
+		readonly size: number;
+	}
+}
+
 /** COSE (CBOR Object Signing and Encryption) key format utilities */
 export class COSE {
-	/** Fixed SPKI header for an uncompressed P-256 point. */
-	static readonly #prefix = new Uint8Array([
-		0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
-		0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
-		0x42, 0x00, 0x04,
-	]);
+	/**
+	 * @param oid Last byte of the algorithm's OID, 2.16.840.1.101.3.4.3.x
+	 * @param size Length of the public key
+	 * @returns SPKI header for an ML-DSA public key (RFC 9881)
+	 */
+	static #header(oid: number, size: number) {
+		const bits = size + 1;
+		const all = bits + 17;
+
+		return new Uint8Array([
+			0x30,
+			0x82,
+			all >> 8,
+			all & 255,
+			0x30,
+			0x0b,
+			0x06,
+			0x09,
+			0x60,
+			0x86,
+			0x48,
+			0x01,
+			0x65,
+			0x03,
+			0x04,
+			0x03,
+			oid,
+			0x03,
+			0x82,
+			bits >> 8,
+			bits & 255,
+			0x00,
+		]);
+	}
+
+	/** ES256, an uncompressed P-256 point, which every authenticator makes */
+	static readonly es256: COSE.Algorithm = {
+		alg: -7,
+		name: "ECDSA",
+		prefix: new Uint8Array([
+			0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+			0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+			0x42, 0x00, 0x04,
+		]),
+		size: 64,
+	};
+
+	/**
+	 * What a passkey may sign with, the preferred first: the post-quantum
+	 * ML-DSA (RFC 9964) where the runtime's Web Crypto verifies it, then
+	 * ES256.
+	 */
+	static readonly algorithms: readonly COSE.Algorithm[] = [
+		...[
+			{
+				alg: -49,
+				name: "ML-DSA-65",
+				prefix: COSE.#header(0x12, 1952),
+				size: 1952,
+			},
+			{
+				alg: -48,
+				name: "ML-DSA-44",
+				prefix: COSE.#header(0x11, 1312),
+				size: 1312,
+			},
+		].filter(({ name }) =>
+			(
+				globalThis.SubtleCrypto as
+					| { supports?(operation: string, algorithm: string): boolean }
+					| undefined
+			)?.supports?.("verify", name),
+		),
+		COSE.es256,
+	];
+
+	/**
+	 * @param spki Public key, as SPKI
+	 * @returns The algorithm its header names, if it is one a passkey may use
+	 */
+	static algorithm(spki: Uint8Array) {
+		return COSE.algorithms.find(
+			({ prefix, size }) =>
+				spki.length === prefix.length + size &&
+				prefix.every((byte, i) => spki[i] === byte),
+		);
+	}
 
 	/**
 	 * Convert COSE public key to SPKI format.
 	 *
-	 * Only EC2 keys with P-256 curve (ES256, alg -7) are supported. This is the standard modern algorithm
-	 * supported by virtually all platform authenticators (https://www.rfc-editor.org/rfc/rfc8152#section-8.1).
+	 * An EC2 key is a P-256 point (ES256, alg -7), and an AKP key is
+	 * ML-DSA's (alg -48 or -49).
 	 *
-	 * @param cose - COSE key map with type, curve, and coordinates
+	 * @param cose - COSE key map with type, algorithm, and the key
 	 * @returns SPKI encoded public key as bytes
-	 * @throws Issue if key type, curve, or coordinates are invalid
+	 * @throws Issue if key type, algorithm, or the key are invalid
 	 */
 	static toSPKI(cose: Map<number, number | Uint8Array>) {
+		const algorithm = COSE.algorithms.find(({ alg }) => alg === cose.get(3));
+		if (!algorithm) throw new Issue("COSE algorithm");
+
+		if (algorithm !== COSE.es256) {
+			// an Algorithm Key Pair, whose key is the algorithm's own bytes
+			if (cose.get(1) !== 7) throw new Issue("COSE type");
+
+			const key = cose.get(-1);
+
+			if (!(key instanceof Uint8Array) || key.length !== algorithm.size)
+				throw new Issue("COSE key");
+
+			return new Uint8Array([...algorithm.prefix, ...key]);
+		}
+
 		if (cose.get(1) !== 2) throw new Issue("COSE type");
 		if (cose.get(-1) !== 1) throw new Issue("COSE curve");
-		if (cose.get(3) !== -7) throw new Issue("COSE algorithm");
 
 		const x = cose.get(-2); // COSE label -2 = x coordinate
 		const y = cose.get(-3); // COSE label -3 = y coordinate
@@ -36,7 +145,7 @@ export class COSE {
 		)
 			throw new Issue("COSE coordinates");
 
-		return new Uint8Array([...COSE.#prefix, ...x, ...y]);
+		return new Uint8Array([...algorithm.prefix, ...x, ...y]);
 	}
 }
 
