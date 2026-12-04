@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.98
+
+### Patch Changes
+
+- a46503e: Each passkey from `auth.passkeys(c)` has its `algorithm`, `"ML-DSA-65"`, `"ML-DSA-44"` or `"ES256"`, so an account page can say which to replace.
+
 ## 7.0.0-next.97
 
 ### Patch Changes
