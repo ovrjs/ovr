@@ -1,6 +1,13 @@
 import type { Context as View } from "../context/read.js";
 import type { JSX } from "../jsx/index.js";
-import { type Chunk, Group, Renderer, Source, Tag } from "../markup/index.js";
+import {
+	type Chunk,
+	Group,
+	Leaf,
+	Renderer,
+	Source,
+	Tag,
+} from "../markup/index.js";
 
 /** Parsed element */
 type Node = {
@@ -233,7 +240,10 @@ class Writer {
 			// most elements have none, and a block's elements are all held until
 			// it ends, so they share one empty set, which is never changed
 			this.#open(chunk.name, attrs ?? Writer.#none);
-			if (chunk.closed) this.#close(chunk.name);
+			if (chunk instanceof Leaf) {
+				this.#text(chunk.text);
+				this.#close(chunk.name);
+			} else if (chunk.closed) this.#close(chunk.name);
 		} else if (chunk instanceof Source)
 			this.#raw(
 				chunk.markdown,

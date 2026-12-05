@@ -93,6 +93,29 @@ export class Tag extends Chunk {
 }
 
 /**
+ * An element whose only child is text, the most common element, internal to
+ * ovr: its tags and its text in one chunk.
+ */
+export class Leaf extends Tag {
+	/** Text, escaped when it is written */
+	readonly text: string;
+
+	/**
+	 * @param name Tag name
+	 * @param props Props of the start tag
+	 * @param text The element's text
+	 */
+	constructor(name: string, props: JSX.Props, text: string | number) {
+		super(name, props);
+		this.text = String(text);
+	}
+
+	override toString() {
+		return `${super.toString()}${escape(this.text)}</${this.name}>`;
+	}
+}
+
+/**
  * Markup with the Markdown agents get in its place, from `Render.raw`, internal to ovr. It
  * is written as its markup, and as its source in Markdown.
  */
@@ -405,11 +428,7 @@ export class Renderer {
 							// text alone, the most common child, is one chunk with its tags
 							const { children } = props;
 							if (typeof children === "string" || typeof children === "number")
-								return new Group([
-									new Tag(tag, props),
-									new Chunk(children),
-									end,
-								]);
+								return new Leaf(tag, props, children);
 
 							(this.#stack ??= []).push(end);
 							this.#element = children;
