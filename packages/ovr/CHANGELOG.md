@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.99
+
+### Patch Changes
+
+- 9a38972: An element whose only child is text renders as one chunk. A page of mostly such elements renders to HTML about 15% faster, and a large one holds about a quarter less memory at its peak.
+
 ## 7.0.0-next.98
 
 ### Patch Changes

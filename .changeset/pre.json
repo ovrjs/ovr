@@ -27,6 +27,7 @@
     "regressions",
     "result-back",
     "review-fixes",
-    "search-values"
+    "search-values",
+    "text-elements"
   ]
 }
