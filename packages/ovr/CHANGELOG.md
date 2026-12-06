@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.101
+
+### Patch Changes
+
+- 91cdd31: A request nothing answers is an empty 200 again, the Fetch API's default status, as before next.100.
+
 ## 7.0.0-next.100
 
 ### Patch Changes
