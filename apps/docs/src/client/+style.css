@@ -190,9 +190,8 @@
 		@apply font-normal;
 	}
 
-	/* outline buttons and feature cards are rimmed in polished silver */
-	.button.outline,
-	feature-grid [data-feature] {
+	/* outline buttons are rimmed in polished silver */
+	.button.outline {
 		border: 1px solid transparent;
 		background:
 			linear-gradient(var(--color-background) 0 0) padding-box,
@@ -224,13 +223,11 @@
 
 	/* pointed at, the light on the silver turns a little, like tilting it */
 	@media (prefers-reduced-motion: no-preference) {
-		.button.outline,
-		feature-grid [data-feature] {
+		.button.outline {
 			transition: --sheen-angle 0.7s ease;
 		}
 
-		.button.outline:is(:hover, :focus-visible),
-		feature-grid [data-feature]:is(:hover, :focus-visible) {
+		.button.outline:is(:hover, :focus-visible) {
 			--sheen-angle: 170deg;
 		}
 	}
