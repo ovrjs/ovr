@@ -181,4 +181,6 @@ These docs are an ovr app. Connect your agent to them:
 claude mcp add --transport http ovr https://ovrjs.com/mcp
 ```
 
+[Weeknights](https://weeknights.org), a recipe book and meal planner, is built with ovr.
+
 Continue with [Get started](/get-started).

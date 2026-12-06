@@ -109,6 +109,12 @@ export const page = o.Route.get("/")
 							<span class="max-sm:hidden"> </span>
 							ovr https://ovrjs.com/mcp
 						</Command>
+						<p class="caption mt-4 mb-0">
+							a recipe book and meal planner built with ovr
+						</p>
+						<a href="https://weeknights.org" class="text-sm">
+							weeknights.org
+						</a>
 					</div>
 				</section>
 			</HomeLayout>
