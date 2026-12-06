@@ -15,7 +15,7 @@ Then replace the app with a todo list: a page, and a form to add to it. Each rou
 
 ```tsx
 // src/server/+app.tsx
-import { App, Field, Mcp, Route } from "ovr";
+import { App, Field, Mcp, type Middleware, Route } from "ovr";
 
 const todos: string[] = [];
 
@@ -52,14 +52,29 @@ const add = Route.post("/todos")
 		c.redirect(list, 303);
 	});
 
-export default new App().use(list, add, new Mcp({ name: "todos" }));
+// the page for a path no route answers
+const notFound: Middleware = async (c, next) => {
+	await next();
+
+	if (c.res.body === undefined && (c.res.status ?? 404) === 404) {
+		c.res.status = 404;
+
+		return (
+			<main>
+				<h1>Not found</h1>
+			</main>
+		);
+	}
+};
+
+export default new App().use(notFound, list, add, new Mcp({ name: "todos" }));
 ```
 
 ```bash
 npm run dev
 ```
 
-The todos are kept in memory, so they reset when the server restarts. Store them with [Database](/database) in a real app.
+The todos are kept in memory, so they reset when the server restarts. Store them with [Database](/database) in a real app. The `notFound` middleware runs around the routes, and gives a path none of them answers its own page. See [not found and errors](/middleware#not-found-and-errors).
 
 The route only puts the page together, and `Todos` reads the list it shows. Build every page this way: a route waits only for what decides the response, such as a redirect or a 404, and each part of the page is a component that reads its own data. See [Pages](/pages).
 

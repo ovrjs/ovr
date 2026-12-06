@@ -176,9 +176,9 @@ const errors: Middleware = async (c, next) => {
 const notFound: Middleware = async (c, next) => {
 	await next();
 
-	// no route matched, or one set a status without a body. A route's own
-	// 404 has a body and `c.res.status === 404`: check that too to replace it.
-	if (c.res.body === undefined) {
+	// nothing answered, which ovr sends as an empty 404, or a route set 404
+	// without a page
+	if (c.res.body === undefined && (c.res.status ?? 404) === 404) {
 		c.res.status = 404;
 
 		return (
@@ -191,6 +191,8 @@ const notFound: Middleware = async (c, next) => {
 
 const app = new App().use(errors, notFound, home, posts);
 ```
+
+Without the second, a request nothing answers is an empty 404.
 
 ovr does not catch what your code throws, and it never logs. Without the first middleware an error leaves `app.fetch`, where your server logs it and answers 500, so reporting the error is yours to do in the `catch`.
 

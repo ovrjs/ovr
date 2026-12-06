@@ -5,7 +5,8 @@ import * as o from "ovr";
 export const notFound: o.Middleware = async (c, next) => {
 	await next();
 
-	if (c.res.body === undefined) {
+	// nothing answered, or a route set 404 without a page
+	if (c.res.body === undefined && (c.res.status ?? 404) === 404) {
 		c.res.status = 404;
 
 		return (

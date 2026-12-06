@@ -656,6 +656,9 @@ export class Context<
 
 		const { res } = c;
 
+		// nothing answered, such as when no route matches the path
+		if (res.body === undefined && res.status === undefined) res.status = 404;
+
 		if (c.req.method === Method.head) {
 			if (res.body instanceof ReadableStream) {
 				// cancel unused stream to prevent leaks

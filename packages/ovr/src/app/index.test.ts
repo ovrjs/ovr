@@ -262,6 +262,29 @@ test("GET /not-found/", async () => {
 	expect(res.status).toBe(404);
 });
 
+test("a request nothing answers is a 404, without a not found middleware", async () => {
+	const app = new App().use(
+		Route.get("/files/*").use((c) => c.text("file")),
+		Route.post("/empty").use((c) => {
+			c.res.status = 204;
+		}),
+		Route.get("/blank").use(() => ""),
+	);
+	const send = (path: string, method: string = Method.get) =>
+		app.fetch(new Request(`https://example.com${path}`, { method }));
+
+	for (const method of [Method.get, Method.post, Method.head]) {
+		const res = await send("/files-x", method);
+		expect(res.status).toBe(404);
+		expect(await res.text()).toBe("");
+	}
+
+	// a status without a body, or an empty page, is an answer
+	expect((await send("/empty", Method.post)).status).toBe(204);
+	expect((await send("/blank")).status).toBe(200);
+	expect((await send("/files/a")).status).toBe(200);
+});
+
 test("a returned Response keeps each cookie, and ones already set", async () => {
 	const app = new App().use(
 		Route.get("/cookies").use((c) => {
