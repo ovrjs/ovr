@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.102
+
+### Patch Changes
+
+- eea7a5c: Agents can connect outside Node.js and Bun with Auth's new `fetch` option, which downloads their client ID metadata documents. Pass `fetch` where the network cannot reach private addresses, such as Cloudflare Workers. Node.js and Bun keep the default, which refuses private and other special-use addresses.
+
 ## 7.0.0-next.101
 
 ### Patch Changes
