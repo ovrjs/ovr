@@ -426,13 +426,14 @@ Each browser can have 10 sign-in ceremonies outstanding; when they are used up, 
 
 `Auth.Options` describes the complete configuration. `secret`, `origin`, `database`, and `users` are shown [above](#create); these remaining options customize normal application behavior:
 
-| Option     | Default    | Purpose                                           |
-| ---------- | ---------- | ------------------------------------------------- |
-| `page`     | `/login`   | Your authentication page; failures redirect here. |
-| `redirect` | `/`        | Destination after registration or login.          |
-| `idle`     | Seven days | Time a session lasts unused, in milliseconds.     |
-| `lifetime` | 30 days    | Time from sign-in a session lasts, at most.       |
-| `consent`  | `/connect` | Page where users approve [agents](#agents).       |
+| Option     | Default    | Purpose                                             |
+| ---------- | ---------- | --------------------------------------------------- |
+| `page`     | `/login`   | Your authentication page; failures redirect here.   |
+| `redirect` | `/`        | Destination after registration or login.            |
+| `idle`     | Seven days | Time a session lasts unused, in milliseconds.       |
+| `lifetime` | 30 days    | Time from sign-in a session lasts, at most.         |
+| `consent`  | `/connect` | Page where users approve [agents](#agents).         |
+| `fetch`    | Node, Bun  | Downloads agents' documents, see [agents](#agents). |
 
 `page`, `redirect`, and `consent` must be local paths of the app's own, such as `/login`, without a query or a trailing slash, and `page` cannot be one of Auth's endpoints: a path written in the options that is not one is a type error. `app.use(auth)` mounts the endpoints at fixed paths: `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/passkey`, `/auth/confirm`, and `/auth/link`, with the passkey options endpoints and browser module under `/_passkey/`. The relying-party name shown by the browser comes from your origin's hostname.
 
@@ -440,7 +441,7 @@ Validation failures mark the affected fields. Expired or browser-mismatched form
 
 ## Agents
 
-Agents such as Claude or ChatGPT connect to the app's [MCP endpoint](/agents) and act as a user. The user signs in with their passkey in the browser and approves the agent with it; the agent receives OAuth tokens, never the passkey or a session cookie. Connecting agents requires Node.js or Bun, see below.
+Agents such as Claude or ChatGPT connect to the app's [MCP endpoint](/agents) and act as a user. The user signs in with their passkey in the browser and approves the agent with it; the agent receives OAuth tokens, never the passkey or a session cookie. Outside Node.js and Bun, connecting agents needs the `fetch` option, see below.
 
 Pass `auth` to the [MCP endpoint](/agents#sign-in), which mounts the OAuth endpoints agents sign in with, and create the page where users approve them, `/connect` unless you set `consent`:
 
@@ -481,7 +482,7 @@ Auth then serves an OAuth 2.1 authorization server. Apps without an MCP endpoint
 | `/oauth/token`                              | Exchanges codes for tokens, and refreshes them                                           |
 | `/.well-known/oauth-protected-resource/mcp` | Metadata naming the MCP endpoint's authorization server, served by `Mcp` at its own path |
 
-An agent's client ID is the HTTPS URL of its [client ID metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#client-id-metadata-documents), a JSON file with its name and the addresses to return the user to. Auth fetches it when the user connects, so the name shown on the consent page is tied to the agent's website, and there is nothing to register or store. The fetch never follows redirects, reads at most 5 KB, and refuses private and other special-use addresses. The address is checked when the connection looks the name up, so a domain cannot pass the check and then point at your network. Node.js and Bun can check the connection, so mounting `new Mcp({ auth })` throws in other runtimes. Agents are public clients: a document that declares only another way to authenticate, such as `private_key_jwt`, or only other grant or response types, is not accepted, and a token request that authenticates its client is refused.
+An agent's client ID is the HTTPS URL of its [client ID metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#client-id-metadata-documents), a JSON file with its name and the addresses to return the user to. Auth downloads it when the user connects, so the name shown on the consent page is tied to the agent's website, and there is nothing to register or store. The download never follows redirects, reads at most 5 KB, and refuses private and other special-use addresses. The address is checked when the connection looks the name up, so a domain cannot pass the check and then point at your network. Node.js and Bun can check the connection. In other runtimes, pass `fetch` to `Auth` where the network cannot reach private addresses, such as Cloudflare Workers, and the platform checks the address while Auth applies the rest. Without it, mounting `new Mcp({ auth })` throws. Agents are public clients: a document that declares only another way to authenticate, such as `private_key_jwt`, or only other grant or response types, is not accepted, and a token request that authenticates its client is refused.
 
 A client ID and its document are accepted when:
 

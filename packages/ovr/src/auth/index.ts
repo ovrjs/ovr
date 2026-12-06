@@ -215,6 +215,20 @@ export namespace Auth {
 		 * its form. Defaults to /connect.
 		 */
 		readonly consent?: Route.Path<C>;
+		/**
+		 * Downloads agents' client ID metadata documents. In Node.js and Bun the
+		 * default refuses private and other special-use addresses. In other
+		 * runtimes, pass `fetch` where the network cannot reach them, such as
+		 * Cloudflare Workers.
+		 */
+		readonly fetch?: (
+			url: URL,
+			init: {
+				readonly redirect: "manual";
+				readonly headers: Record<string, string>;
+				readonly signal: AbortSignal;
+			},
+		) => Promise<Response>;
 	}
 
 	/** An agent's request to act for the user, shown on the consent page. */
@@ -396,9 +410,9 @@ export class Auth<
 				resources.add(resource);
 				if (this.#mounted.has(app.routes)) return [];
 
-				if (!Metadata.supported)
+				if (!options.fetch && !Metadata.supported)
 					throw new TypeError(
-						"Connecting agents requires Node.js or Bun to fetch client ID metadata documents safely",
+						"Connecting agents outside Node.js and Bun requires Auth's fetch option",
 					);
 
 				// only once mounting succeeds, so a failed attempt is not skipped next time

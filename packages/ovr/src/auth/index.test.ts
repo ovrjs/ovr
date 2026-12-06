@@ -3151,7 +3151,8 @@ describe("agents", () => {
 		},
 	};
 
-	function agents() {
+	/** @param fetch `Auth.Options.fetch` */
+	function agents(fetch?: Auth.Options["fetch"]) {
 		vi.spyOn(Metadata, "fetch").mockImplementation(
 			async (url) => documents[url.href],
 		);
@@ -3162,6 +3163,7 @@ describe("agents", () => {
 			database: db,
 			consent: "/connect",
 			users,
+			...(fetch && { fetch }),
 		});
 		const notes = Route.post("/notes")
 			.describe("Write a note")
@@ -4577,8 +4579,8 @@ describe("agents", () => {
 		);
 		const app = new App().use(auth);
 		const mountEndpoint = () => app.use(new Mcp({ auth }));
-		expect(mountEndpoint).toThrow(/Node.js or Bun/);
-		expect(mountEndpoint).toThrow(/Node.js or Bun/);
+		expect(mountEndpoint).toThrow(/fetch option/);
+		expect(mountEndpoint).toThrow(/fetch option/);
 	});
 
 	test("denying returns an error to the agent", async () => {
@@ -4714,13 +4716,13 @@ describe("agents", () => {
 		);
 		const page = await browser(res.headers.get("location")!);
 
-		expect(Metadata.fetch).toHaveBeenCalledWith(new URL(agent));
+		expect(Metadata.fetch).toHaveBeenCalledWith(new URL(agent), undefined);
 		const html = await page.text();
 		expect(html).toContain("Allow Test Agent?");
 		expect(html).toContain("127.0.0.1:4000");
 	});
 
-	test("agents can connect from Node.js and Bun", async () => {
+	test("agents connect from Node.js and Bun, or elsewhere with fetch", async () => {
 		for (const [agent, supported] of [
 			["Node.js/26", true],
 			["Bun/1.4.4", true],
@@ -4729,18 +4731,106 @@ describe("agents", () => {
 		] as const) {
 			vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
 			expect(Metadata.supported).toBe(supported);
-			const auth = new Auth({
+			const options = {
 				secret: "test-secret-with-at-least-32-bytes",
 				origin,
 				database: db,
 				users,
-			});
+			};
+			const auth = new Auth(options);
 			// passkeys work everywhere, only agents need the safe download
 			new App().use(auth);
 			const connect = () => new App().use(auth, new Mcp({ auth }));
 			if (supported) connect();
-			else expect(connect).toThrow(/Node\.js or Bun/);
+			else expect(connect).toThrow(/fetch option/);
+
+			// a runtime whose network cannot reach private addresses
+			const fetched = new Auth({ ...options, fetch });
+			new App().use(fetched, new Mcp({ auth: fetched }));
 		}
+	});
+
+	test("agents' documents are downloaded with the fetch option", async () => {
+		const download = vi.fn(fetch);
+		const { browser } = agents(download);
+		await browser("/sign-in");
+
+		await browser(
+			`/oauth/authorize?${new URLSearchParams({
+				client_id: agent,
+				response_type: "code",
+				code_challenge: await challenge(),
+				code_challenge_method: "S256",
+				resource: mcp,
+			})}`,
+		);
+
+		expect(Metadata.fetch).toHaveBeenCalledWith(new URL(agent), download);
+	});
+
+	test("a passed fetch is given the download's settings", async () => {
+		const download = vi.fn(async () => Response.json({ client_id: "a" }));
+		const url = new URL(agent);
+		expect(await Metadata.fetch(url, download)).toEqual({ client_id: "a" });
+		expect(download).toHaveBeenCalledWith(url, {
+			redirect: "manual",
+			headers: { accept: "application/json" },
+			signal: expect.any(AbortSignal),
+		});
+	});
+
+	describe("a passed fetch", () => {
+		const url = new URL("https://agent.example/client.json");
+		const respond = (body: BodyInit | null, status = 200) =>
+			Metadata.fetch(url, async () => new Response(body, { status }));
+
+		test("returns the parsed document", async () => {
+			expect(await respond('{"client_id":"a"}')).toEqual({ client_id: "a" });
+		});
+
+		test.each([
+			[302, undefined],
+			[404, undefined],
+			[429, null],
+			[503, null],
+		])(
+			"a %i response is %s: final, or worth retrying",
+			async (status, expected) => {
+				expect(await respond(null, status)).toBe(expected);
+			},
+		);
+
+		test("an invalid document is final", async () => {
+			expect(await respond("null")).toBeUndefined();
+			expect(await respond("{")).toBeUndefined();
+			expect(await respond(new Uint8Array([0x7b, 0xff, 0x7d]))).toBeUndefined();
+		});
+
+		test("a document over 5 KB is final, and the rest is not read", async () => {
+			let pulled = 0;
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					pulled++;
+					controller.enqueue(new Uint8Array(1024).fill(0x20));
+				},
+			});
+			expect(await respond(body)).toBeUndefined();
+			expect(pulled).toBeLessThan(10);
+		});
+
+		test("a network error or a failed read is worth retrying", async () => {
+			expect(
+				await Metadata.fetch(url, async () => {
+					throw new TypeError("fetch failed");
+				}),
+			).toBeNull();
+			const broken = new ReadableStream({
+				pull(controller) {
+					controller.error(new Error("reset"));
+				},
+			});
+			expect(await respond(broken)).toBeNull();
+		});
 	});
 
 	test("agents sign in only through an MCP endpoint given auth", async () => {

@@ -200,7 +200,7 @@ export function oauth(
 				download = (async () => {
 					if ((await ceiling.check(c, url.host)) !== true) return null;
 
-					const client = await find(id, url);
+					const client = await find(id, url, options.fetch);
 					// a failure that may pass keeps what is known, and is not remembered
 					if (client === null) return null;
 
@@ -845,11 +845,16 @@ function identify(id: string) {
  *
  * @param id Client ID
  * @param url Client ID, parsed
+ * @param fetch Downloads the document, the default when `undefined`
  * @returns The client, `undefined` if it has no valid document, or `null`
  * if the download failed for now
  */
-async function find(id: string, url: URL): Promise<Client | null | undefined> {
-	const metadata = (await Metadata.fetch(url)) as
+async function find(
+	id: string,
+	url: URL,
+	fetch: Auth.Options["fetch"],
+): Promise<Client | null | undefined> {
+	const metadata = (await Metadata.fetch(url, fetch)) as
 		Record<string, unknown> | null | undefined;
 	if (metadata === null) return null;
 	const redirects = metadata?.redirect_uris;

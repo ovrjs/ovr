@@ -1,15 +1,14 @@
 /// <reference types="node" />
 import { Codec, Mime, Size, Time } from "../util/index.js";
+import type { Auth } from "./index.js";
 
-/**
- * Fetches OAuth client ID metadata documents, from public addresses only.
- *
- * A client ID is a URL the agent chooses, so a hostname could resolve to the
- * server's own network. The address is checked when the connection resolves
- * it, so the name cannot pass the check and then resolve somewhere else.
- * This needs Node.js or Bun, other runtimes cannot check the connection's
- * address.
- */
+/** Downloads a document, `Auth.Options.fetch` */
+type Fetch = NonNullable<Auth.Options["fetch"]>;
+
+/** The address is a special-use one, the host's final answer */
+class Refused extends Error {}
+
+/** Fetches OAuth client ID metadata documents. */
 export class Metadata {
 	/** Largest document, as the specification recommends */
 	static readonly #limit = 5 * Size.kb;
@@ -48,21 +47,22 @@ export class Metadata {
 		"ff00::/8",
 	];
 
-	/** `true` in Node.js and Bun, where the connection's address can be checked */
+	/** `true` in Node.js and Bun, where the default checks the connection's address */
 	static get supported() {
 		return /^(?:Node\.js|Bun)\//.test(navigator.userAgent);
 	}
 
 	/**
-	 * @param url Client ID
-	 * @returns The parsed document, `undefined` when the host's answer is final,
-	 * such as a 404 or an invalid document, or `null` when a retry may succeed:
-	 * a timeout, a network error, or a 5xx or 429 response
+	 * The default, which connects only to public addresses. A client ID is a
+	 * URL the agent chooses, so a hostname could resolve to the server's own
+	 * network. The address is checked when the connection resolves it, so the
+	 * name cannot pass the check and then resolve somewhere else.
 	 */
-	static async fetch(url: URL): Promise<unknown> {
+	static readonly #guarded: Fetch = (url, init) => {
 		const https = process.getBuiltinModule("node:https");
 		const dns = process.getBuiltinModule("node:dns");
 		const net = process.getBuiltinModule("node:net");
+		const { Readable } = process.getBuiltinModule("node:stream");
 
 		const family = (address: string) => (net.isIPv6(address) ? "ipv6" : "ipv4");
 
@@ -77,71 +77,92 @@ export class Metadata {
 
 		// an address in the URL is connected to without a lookup
 		const host = url.hostname.replace(/^\[|\]$/g, "");
-		if (net.isIP(host) && special(host)) return;
+		if (net.isIP(host) && special(host)) return Promise.reject(new Refused());
 
-		// set when the failure is the host's final answer, not a passing one
-		let final = false;
-
-		const bytes = await new Promise<Uint8Array | undefined>((resolve) => {
-			// for the whole download, a response sent slowly cannot hold it open
-			const deadline = setTimeout(() => {
-				req.destroy();
-				done();
-			}, 5 * Time.second);
-			const done = (bytes?: Uint8Array) => {
-				clearTimeout(deadline);
-				resolve(bytes);
-			};
-
-			const req = https.get(
-				url,
-				{
-					// a new connection, a pooled one may not have had its address checked
-					agent: false,
-					headers: { accept: Mime.type.json },
-					lookup: (hostname, options, callback) =>
-						dns.lookup(hostname, { ...options, all: true }, (error, all) => {
-							if (error) return callback(error, "", 0);
-							if (!all.length || all.some(({ address }) => special(address))) {
-								final = true;
-								return callback(new Error("Special-use address"), "", 0);
-							}
-							if (options.all) return (callback as Function)(null, all);
-							callback(null, all[0]!.address, all[0]!.family);
-						}),
-				},
-				(res) => {
-					// redirects are not followed
-					if (res.statusCode !== 200) {
+		return new Promise((resolve, reject) => {
+			https
+				.get(
+					url,
+					{
+						// a new connection, a pooled one may not have had its address checked
+						agent: false,
+						headers: init.headers,
+						signal: init.signal,
+						lookup: (hostname, options, callback) =>
+							dns.lookup(hostname, { ...options, all: true }, (error, all) => {
+								if (error) return callback(error, "", 0);
+								if (!all.length || all.some(({ address }) => special(address)))
+									return callback(new Refused(), "", 0);
+								if (options.all) return (callback as Function)(null, all);
+								callback(null, all[0]!.address, all[0]!.family);
+							}),
+					},
+					(res) => {
 						const status = res.statusCode ?? 0;
-						final = status < 500 && status !== 429;
-						res.destroy();
-						return done();
-					}
-
-					const chunks: Uint8Array[] = [];
-					let size = 0;
-					res.on("data", (chunk: Uint8Array) => {
-						if ((size += chunk.length) > Metadata.#limit) {
-							final = true;
+						if (status !== 200) {
 							res.destroy();
-							return done();
+							// a status a `Response` cannot hold is a passing failure
+							return resolve(
+								new Response(null, {
+									status: status >= 200 && status <= 599 ? status : 502,
+								}),
+							);
 						}
-						chunks.push(chunk);
-					});
-					res.on("end", () => done(Buffer.concat(chunks)));
-					// the first of these settles the download, closing early is a failure
-					res.on("close", () => done());
-				},
-			);
-			req.on("error", () => done());
+						resolve(
+							new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>),
+						);
+					},
+				)
+				.on("error", reject);
 		});
+	};
 
-		if (!bytes) return final ? undefined : null;
+	/**
+	 * @param url Client ID
+	 * @param fetch `Auth.Options.fetch`, or the default
+	 * @returns The parsed document, `undefined` when the host's answer is final,
+	 * such as a 404 or an invalid document, or `null` when a retry may succeed:
+	 * a timeout, a network error, or a 5xx or 429 response
+	 */
+	static async fetch(url: URL, fetch = Metadata.#guarded): Promise<unknown> {
+		const chunks: Uint8Array<ArrayBuffer>[] = [];
 
 		try {
+			const res = await fetch(url, {
+				redirect: "manual",
+				headers: { accept: Mime.type.json },
+				// for the whole download, a response sent slowly cannot hold it open
+				signal: AbortSignal.timeout(5 * Time.second),
+			});
+
+			// redirects are not followed
+			if (res.status !== 200) {
+				await res.body?.cancel();
+				return res.status < 500 && res.status !== 429 ? undefined : null;
+			}
+
+			if (res.body) {
+				const reader = res.body.getReader();
+				let size = 0;
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					if ((size += value.length) > Metadata.#limit) {
+						await reader.cancel();
+						return;
+					}
+					chunks.push(value);
+				}
+			}
+		} catch (error) {
+			// a special-use address is final, a timeout or network error is not
+			return error instanceof Refused ? undefined : null;
+		}
+
+		try {
+			const text = Codec.decode(await new Blob(chunks).bytes());
 			// a document of `null` is invalid, not a passing failure
-			return JSON.parse(Codec.decode(bytes)) ?? undefined;
+			return JSON.parse(text) ?? undefined;
 		} catch {
 			return;
 		}
