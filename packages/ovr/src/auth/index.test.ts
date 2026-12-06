@@ -286,15 +286,9 @@ const inspect = {
 		(await rows(table)).length,
 	record: async (id: string) =>
 		(await storage.credentials.get(id)) ?? undefined,
-	/** The stored session as `c.session()` returns it, without its start time. */
-	session: async (id: string) => {
-		const row = (await rows(db.auth_sessions)).find(
-			(session) => session.id === id,
-		);
-		if (!row) return;
-		const { started: _, ...session } = row;
-		return session;
-	},
+	/** The stored session, as `c.session()` returns it */
+	session: async (id: string) =>
+		(await rows(db.auth_sessions)).find((session) => session.id === id),
 	challenge: async (id: string) =>
 		(await rows(db.auth_challenges)).find((challenge) => challenge.id === id),
 	/** Change a stored challenge, as another instance or an attacker could. */
@@ -946,6 +940,7 @@ describe("revocable sessions", () => {
 			).json()) as Auth.Session | null;
 		try {
 			expect((await read())?.expiration).toBe(now + 2 * Time.day);
+			expect((await read())?.started).toBe(now);
 			// under a day since the last renewal, nothing is written
 			clock.mockReturnValue(now + 12 * Time.hour);
 			expect((await read())?.expiration).toBe(now + 2 * Time.day);
@@ -954,6 +949,8 @@ describe("revocable sessions", () => {
 			clock.mockReturnValue(now + 1.5 * Time.day);
 			expect((await read())?.expiration).toBe(now + 3.5 * Time.day);
 			expect(renew).toHaveBeenCalledOnce();
+			// a renewal is not a sign-in, so when it started stays
+			expect((await read())?.started).toBe(now);
 			// the stored record moves too, so other instances see it
 			expect((await state.session(id))?.expiration).toBe(now + 3.5 * Time.day);
 			// used regularly, it still ends at its lifetime
@@ -1013,7 +1010,7 @@ describe("form contracts", () => {
 		for (const name of ["routes", "bearer", "origin"])
 			expect(name in auth).toBe(false);
 		expectTypeOf<keyof Auth.Session>().toEqualTypeOf<
-			"id" | "user" | "expiration" | "agent"
+			"id" | "user" | "expiration" | "started" | "agent"
 		>();
 		expectTypeOf(Auth.tables.map((table) => table.name)).toEqualTypeOf<
 			(
@@ -1808,6 +1805,8 @@ describe("configured passkey callbacks", () => {
 			await state.app.fetch(origin + "/whoami", { headers: { cookie } })
 		).json();
 		expect(session.user).toBe(account);
+		// a sign-in like any other, so it is recent
+		expect(Date.now() - session.started!).toBeLessThan(Time.minute);
 		// used once
 		expect(refused.headers.get("location")).toBe(origin + "/login?_auth=link");
 		expect(await rows(db.auth_links)).toHaveLength(0);
@@ -3173,7 +3172,9 @@ describe("agents", () => {
 				if (!session) return c.text("Unauthorized", 401);
 				const result = await c.data();
 				if (result.issues) return;
-				return c.text(`${session.user} wrote ${result.data.text}`);
+				// an agent's tool call has no sign-in time, so it is never recent
+				const signed = session.started === undefined ? "" : " after signing in";
+				return c.text(`${session.user} wrote ${result.data.text}${signed}`);
 			});
 		const app = new App().use(
 			auth,

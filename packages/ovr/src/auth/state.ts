@@ -153,10 +153,8 @@ export class State {
 			session?.id === id &&
 			session.expiration > now &&
 			session.started + this.options.lifetime > now
-		) {
-			this.#started = session.started;
+		)
 			return this.#renew(session, now);
-		}
 		this.#clear();
 		return null;
 	}
@@ -180,7 +178,12 @@ export class State {
 			await this.options.sessions.renew(session.id, later);
 			expiration = later;
 		}
-		return { id: session.id, user: session.user, expiration };
+		return {
+			id: session.id,
+			user: session.user,
+			expiration,
+			started: session.started,
+		};
 	}
 
 	/** Read a non-expired, non-revoked session, renewing it while it is used. */
@@ -188,17 +191,14 @@ export class State {
 		return (this.#session ??= this.#read());
 	}
 
-	/** When the browser's session signed in, once it is read */
-	#started: number | undefined;
-
 	/**
 	 * @param within Milliseconds
 	 * @returns `true` when the person signed in that recently, in this
 	 * browser: what a session taken over later cannot say
 	 */
 	async recent(within: number) {
-		await this.session();
-		return this.#started !== undefined && Date.now() - this.#started <= within;
+		const started = (await this.session())?.started;
+		return started !== undefined && Date.now() - started <= within;
 	}
 
 	/**
@@ -270,8 +270,9 @@ export class State {
 			id: crypto.randomUUID(),
 			user,
 			expiration: now + this.options.idle,
+			started: now,
 		};
-		await this.options.sessions.set(session.id, { ...session, started: now });
+		await this.options.sessions.set(session.id, session);
 		this.#set(
 			State.#cookie,
 			await Token.seal(this.options.secret, "session", session.id),

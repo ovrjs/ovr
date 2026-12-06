@@ -82,6 +82,13 @@ export namespace Context {
 		/** Time in milliseconds the session ends unless it is used, which renews it. */
 		readonly expiration: number;
 		/**
+		 * Time in milliseconds the person signed in, in this browser, with a
+		 * passkey or a sign-in link. Compare it to ask for a recent sign-in,
+		 * such as before changing an account's email. An agent's tool call has
+		 * none.
+		 */
+		readonly started?: number;
+		/**
 		 * The agent making the request for the user, through a tool call:
 		 * its client ID, which `auth.disconnect` takes, and the name it gave
 		 * itself when the user approved it, which is not verified. A person's
