@@ -7,7 +7,10 @@ export const seo = ovr.Route.get("/demo/seo").use(() => {
 	return (
 		<Layout head={<Meta {...seoContent.frontmatter} />}>
 			<h1>{seoContent.frontmatter.title}</h1>
-			{ovr.Render.raw({ markup: seoContent.html })}
+			{ovr.Render.raw({
+				markup: seoContent.html,
+				markdown: seoContent.article.trim(),
+			})}
 		</Layout>
 	);
 });

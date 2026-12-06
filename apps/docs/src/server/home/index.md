@@ -61,33 +61,42 @@ const add = Route.post("/todos")
 ### People get a page
 
 ```html
-<head>
-	<title>Todos</title>
-	<link rel="stylesheet" href="/style.css" />
-</head>
-<h1>Todos</h1>
-<ul>
-	<li>
-		Buy milk
-		<form action="/todos/1/done" method="POST" enctype="multipart/form-data">
-			<button>Done</button>
+<!doctype html>
+<html>
+	<head>
+		<title>Todos</title>
+		<link rel="stylesheet" href="/style.css" />
+	</head>
+	<main>
+		<h1>Todos</h1>
+		<ul>
+			<li>
+				Buy milk
+				<form
+					action="/todos/1/done"
+					method="POST"
+					enctype="multipart/form-data"
+				>
+					<button>Done</button>
+				</form>
+			</li>
+		</ul>
+		<form
+			action="/todos"
+			method="POST"
+			enctype="multipart/form-data"
+			toolname="post_todos"
+			tooltitle="Add a todo"
+			tooldescription="Add a todo"
+		>
+			<div>
+				<label for="post_todos-text">Todo</label>
+				<input id="post_todos-text" required type="text" name="text" />
+			</div>
+			<button>Add</button>
 		</form>
-	</li>
-</ul>
-<form
-	action="/todos"
-	method="POST"
-	enctype="multipart/form-data"
-	toolname="post_todos"
-	tooltitle="Add a todo"
-	tooldescription="Add a todo"
->
-	<div>
-		<label for="post_todos-text">Todo</label>
-		<input id="post_todos-text" required type="text" name="text" />
-	</div>
-	<button>Add</button>
-</form>
+	</main>
+</html>
 ```
 
 The head is sent first, so the browser starts on the stylesheet while the list is still being read. The form also names its tool for [WebMCP](/agents#webmcp), so an agent in the browser can fill it in.
@@ -149,9 +158,7 @@ async function Username() {
 // streamed immediately
 
 // as soon as getUser() resolves
-"<span>";
-"username";
-"</span>";
+"<span>username</span>";
 
 "</p>";
 ```

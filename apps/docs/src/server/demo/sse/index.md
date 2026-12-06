@@ -11,17 +11,17 @@ import { Route } from "ovr";
 // simulate latency
 const delay = () => new Promise((r) => setTimeout(r, 300));
 
-const sse = Route.get("/sse").use((c) => {
+const sse = Route.get("/sse/event").use((c) => {
 	// set the content-type header to create a SSE
 	c.res.headers.set("content-type", "text/event-stream");
 
-	// rendered to a stream of markup
+	// streamed as it is, not escaped, since an event stream is not markup
 	return async function* () {
 		yield "data: server\n\n";
 		await delay();
 		yield "data: sent\n\n";
 		await delay();
-		yield "data: event\n\n";
+		yield "data: events\n\n";
 	};
 });
 ```

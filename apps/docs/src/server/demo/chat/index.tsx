@@ -25,7 +25,10 @@ export const chat = ovr.Route.get("/demo/chat").use(() => {
 		<Layout head={<Meta {...chatContent.frontmatter} />}>
 			<h1>{chatContent.frontmatter.title}</h1>
 
-			{ovr.Render.raw({ markup: chatContent.html })}
+			{ovr.Render.raw({
+				markup: chatContent.html,
+				markdown: chatContent.article.trim(),
+			})}
 
 			<hr />
 

@@ -27,7 +27,10 @@ export const memory = ovr.Route.get("/demo/memory").use(async () => {
 		<Layout head={<Meta {...memoryContent.frontmatter} />}>
 			<h1>{memoryContent.frontmatter.title}</h1>
 
-			{ovr.Render.raw({ markup: memoryContent.html })}
+			{ovr.Render.raw({
+				markup: memoryContent.html,
+				markdown: memoryContent.article.trim(),
+			})}
 
 			<div class="flex flex-wrap gap-px">
 				<div class="sr-only">

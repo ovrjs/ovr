@@ -20,7 +20,10 @@ export const parallel = ovr.Route.get("/demo/parallel").use(() => {
 		<Layout head={<Meta {...parallelContent.frontmatter} />}>
 			<h1>{parallelContent.frontmatter.title}</h1>
 
-			{ovr.Render.raw({ markup: parallelContent.html })}
+			{ovr.Render.raw({
+				markup: parallelContent.html,
+				markdown: parallelContent.article.trim(),
+			})}
 
 			<div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
 				<Delays />

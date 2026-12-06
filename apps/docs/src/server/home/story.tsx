@@ -282,7 +282,7 @@ const Agent = (props: { markdown: string[]; call: string }) => (
 			</Dark>
 		</div>
 		<p data-request class="caption my-0">
-			post_todos_id_done → 303 See Other → GET /todos
+			post_todos_id_done → 303 See Other → “Redirected to /todos”
 		</p>
 	</div>
 );
@@ -368,7 +368,7 @@ export const Story = async () => {
 						figure={<Stream html={html} md={md} await={waits} />}
 					>
 						<p>
-							The list route renders once and streams both ways: HTML for a
+							The list route is written once and streams both ways: HTML for a
 							browser, head first so it can start on the stylesheet, and
 							Markdown when the request accepts <code>text/markdown</code>.
 						</p>
@@ -407,7 +407,7 @@ export const Story = async () => {
 							where it posts. A route with <code>.describe()</code> is also an{" "}
 							<a href="/agents#mcp">MCP</a> tool, so the agent calls “Done” as{" "}
 							<code>post_todos_id_done</code>: the handler runs as it did for
-							the click, follows its redirect, and returns the page as Markdown.
+							the click, and the agent is told where it redirects.
 						</p>
 					</Step>
 				</div>

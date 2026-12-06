@@ -51,7 +51,10 @@ export const form = Route.get("/demo/form").use(() => {
 		<Layout head={<Meta {...formContent.frontmatter} />}>
 			<h1>{formContent.frontmatter.title}</h1>
 
-			{Render.raw({ markup: formContent.html })}
+			{Render.raw({
+				markup: formContent.html,
+				markdown: formContent.article.trim(),
+			})}
 
 			<enroll.Form />
 		</Layout>
