@@ -108,7 +108,9 @@ Route.get("/api/:id").use((c) => {
 new Response(c.res.body, { status: c.res.status, headers: c.res.headers });
 ```
 
-The response can be also be set with helper functions or by returning a value from the middleware.
+ovr adds no defaults of its own, so a response is what `new Response()` makes of these values, as in the Fetch API. A status left `undefined` is 200, even when nothing set a body, so a path no route matches is an empty 200 until a [not found middleware](#not-found-and-errors) answers it.
+
+The response can also be set with helper functions or by returning a value from the middleware.
 
 ```tsx
 Route.get("/api/:id").use((c) => {
@@ -192,7 +194,7 @@ const notFound: Middleware = async (c, next) => {
 const app = new App().use(errors, notFound, home, posts);
 ```
 
-Without the second, a request nothing answers is an empty 200, the Fetch API's default status.
+Every app should have the second: without it, a request nothing answers is an empty 200, the default of [`new Response()`](#response).
 
 ovr does not catch what your code throws, and it never logs. Without the first middleware an error leaves `app.fetch`, where your server logs it and answers 500, so reporting the error is yours to do in the `catch`.
 
