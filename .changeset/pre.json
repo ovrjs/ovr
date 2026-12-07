@@ -20,6 +20,7 @@
     "auth-fetch",
     "bun-sqlstate",
     "codex-review-fixes",
+    "context-mcp",
     "control-props",
     "empty-search",
     "linking",

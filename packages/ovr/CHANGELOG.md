@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.104
+
+### Minor Changes
+
+- 68f4534: `c.mcp` is `true` when an agent calls a route as a tool, so middleware can tell those calls apart, such as to trace each one by `c.route.tool.name()`.
+
 ## 7.0.0-next.103
 
 ### Patch Changes
