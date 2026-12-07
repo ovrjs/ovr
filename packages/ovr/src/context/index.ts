@@ -184,6 +184,9 @@ export class Context<
 	/** Functions memoized for the request, each with its results by argument */
 	readonly #memos = new Map<Function, Function>();
 
+	/** Finishes `c.reject()`'s response as it is sent, if it is still the response */
+	#rejected?: () => Promise<void>;
+
 	/** Session reader, set by `app.use(auth)` */
 	[sessions]?: () => Promise<Context.Session | null>;
 
@@ -497,6 +500,10 @@ export class Context<
 	 * - An agent's tool call gets a 422 with each field's issue, as
 	 *   `{ issues: [{ path, message }] }`, to fix its call with.
 	 *
+	 * It sets the response now. What it keeps for the form to show is written
+	 * as the response is sent, and only when the response is still this one:
+	 * a later middleware that answers otherwise, such as with a 404, replaces it.
+	 *
 	 * ```ts
 	 * const result = await c.data();
 	 * if (result.issues) return c.reject();
@@ -506,57 +513,77 @@ export class Context<
 	 * ```
 	 *
 	 * @param messages Your own message for each field
-	 * @throws Without issues to answer, or for a GET form, whose page shows
-	 * its issues as it renders
+	 * @throws For a GET form, which answers its issues with a 422 and its page.
+	 * As the response is sent, without issues to answer
 	 */
-	async reject(messages: Field.Parse.Messages<Shape> = {}) {
+	reject(messages: Field.Parse.Messages<Shape> = {}) {
 		const form = this.route && forms.get(this.route);
 		if (!form) throw new TypeError("c.reject() answers a route with fields");
 		if (this.req.method === Method.get || this.req.method === Method.head)
 			throw new TypeError(
-				"c.reject() answers a form sent with POST, a GET form's page shows its issues",
+				"c.reject() answers a form sent with POST, a GET form answers its issues with a 422 and its page",
 			);
 
-		const result = (await this.data())!;
-		const issues: Schema.Issue[] = [...(result.issues ?? [])];
-		for (const [name, message] of Object.entries(messages))
-			if (typeof message === "string")
-				issues.push(new Schema.Issue("valid", [name], message));
-		const [first, ...rest] = issues;
-		if (!first)
-			throw new TypeError(
-				"c.reject() needs issues: c.data() found none, and no messages were given",
-			);
+		const { res } = this;
 
-		if (this.mcp)
-			return this.json(
-				{
+		/** @returns The parse result and every issue to answer */
+		const found = async () => {
+			const result = (await this.data())!;
+			const issues: Schema.Issue[] = [...(result.issues ?? [])];
+			for (const [name, message] of Object.entries(messages))
+				if (typeof message === "string")
+					issues.push(new Schema.Issue("valid", [name], message));
+			const [first, ...rest] = issues;
+			if (!first)
+				throw new TypeError(
+					"c.reject() needs issues: c.data() found none, and no messages were given",
+				);
+
+			return { result, issues: [first, ...rest] as Schema.Issue.List };
+		};
+
+		if (this.mcp) {
+			this.#respond(null, 422, Mime.type.json);
+
+			this.#rejected = async () => {
+				if (res.status !== 422 || res.body !== null) return;
+
+				const { issues } = await found();
+				res.body = JSON.stringify({
 					issues: issues.map((issue) => ({
 						path: issue.path.map(String).join("."),
 						message: issue.message,
 					})),
-				},
-				422,
-			);
+				});
+			};
+
+			return;
+		}
 
 		const url = this.#back() ?? FormSchema.clean(new URL(this.url));
 		// tells this submission from another tab's, or an earlier one
 		const id = crypto.randomUUID().slice(0, 8);
 		url.searchParams.set(FormSchema.params[1], id);
-
-		const state = await form.state(
-			[first, ...rest],
-			result.issues ? result.values : submitted.get(result),
-		);
-		if (state !== undefined)
-			// with the form it was sent to, the only one that shows it
-			this.cookie.set(
-				FormSchema.cookie,
-				`${id}.${address.write(this.url.pathname)}.${state}`,
-				{ maxAge: kept, httpOnly: true, sameSite: "Strict", secure: true },
-			);
-
 		this.redirect(url, 303);
+		const location = res.headers.get(Header.name.loc);
+
+		this.#rejected = async () => {
+			if (res.status !== 303 || res.headers.get(Header.name.loc) !== location)
+				return;
+
+			const { result, issues } = await found();
+			const state = await form.state(
+				issues,
+				result.issues ? result.values : submitted.get(result),
+			);
+			if (state !== undefined)
+				// with the form it was sent to, the only one that shows it
+				this.cookie.set(
+					FormSchema.cookie,
+					`${id}.${address.write(this.url.pathname)}.${state}`,
+					{ maxAge: kept, httpOnly: true, sameSite: "Strict", secure: true },
+				);
+		};
 	}
 
 	/**
@@ -660,6 +687,7 @@ export class Context<
 	 */
 	static async compose(c: Context, middleware: Middleware[]) {
 		await c.#run(middleware);
+		await c.#rejected?.();
 
 		const { res } = c;
 

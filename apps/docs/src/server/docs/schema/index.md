@@ -98,7 +98,7 @@ export const signup = Route.post("/signup")
 export const page = Route.get("/signup").use(() => <signup.Form />);
 ```
 
-`c.reject()` answers a submission's issues. A browser is sent back with a 303 to the form, which shows them, and an [agent's tool call](/agents#errors) gets a 422 that lists them. Return it, as it finishes the response.
+`c.reject()` answers a submission's issues. A browser is sent back with a 303 to the form, which shows them, and an [agent's tool call](/agents#errors) gets a 422 that lists them. Like `c.redirect()`, it sets the response, so return it when nothing else should run.
 
 The route's `Form` renders the `<form>` _and_ the fields inside by default, and shows what a [refused submission](#a-refused-submission) sent. The button is labelled "Submit"; pass `submit` to change it, for example `<signup.Form submit="Sign up" />`.
 
@@ -486,7 +486,10 @@ export const search = Route.get("/search")
 	.use(async (c) => {
 		const result = await c.data();
 
-		if (result.issues) return <search.Form />;
+		if (result.issues) {
+			c.res.status = 422;
+			return <search.Form />;
+		}
 
 		result.data; // { q: "travel backpack", minPrice: 50, inStock: true }
 
@@ -500,6 +503,8 @@ export const search = Route.get("/search")
 		);
 	});
 ```
+
+The page with issues answers 422, with the form, which shows them. A browser shows it like any page, and an [agent's tool call](/agents#errors) gets an error with the page, instead of results it could take as an answer.
 
 ## Streaming
 

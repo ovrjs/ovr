@@ -211,6 +211,24 @@ describe("Mcp", () => {
 		);
 		expect(res.headers.get("set-cookie")).toContain("HttpOnly");
 	});
+	test("c.reject() is replaced by a later answer, which keeps nothing", async () => {
+		const { app } = setup();
+		app.use(async (c, next) => {
+			await next();
+			if (c.url.searchParams.has("gone")) c.text("Not Found", 404);
+		});
+
+		const body = new FormData();
+		body.set("title", "x");
+		const res = await app.fetch("http://localhost/posts?gone", {
+			method: "POST",
+			body,
+			headers: { origin: "http://localhost" },
+		});
+		expect(res.status).toBe(404);
+		expect(res.headers.get("set-cookie")).toBeNull();
+		expect(await res.text()).toBe("Not Found");
+	});
 	test("c.reject() needs issues, and a form sent with POST", async () => {
 		const app = new App().use(
 			// it reads `c.data()` itself
@@ -232,7 +250,7 @@ describe("Mcp", () => {
 			}),
 		).rejects.toThrow("c.data() found none");
 		await expect(app.fetch("http://localhost/find?q=a")).rejects.toThrow(
-			"a GET form's page shows its issues",
+			"a GET form answers its issues with a 422",
 		);
 	});
 	test("a GET form's page is what an agent reads, with its issues", async () => {
@@ -241,6 +259,7 @@ describe("Mcp", () => {
 			.fields({ q: Field.text().min(3, "Too short") });
 		find.use(async (c) => {
 			const result = await c.data();
+			if (result.issues) c.res.status = 422;
 			return jsx("main", {
 				children: [
 					jsx(find.Form, {}),
@@ -255,8 +274,9 @@ describe("Mcp", () => {
 		);
 		const { result } = await res.json();
 
-		// the page the route rendered, not a result put in its place
-		expect(result.isError).toBe(false);
+		// the page the route rendered, as the error it answered
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toMatch(/^422\n\n/);
 		expect(result.content[0].text).toContain("Too short");
 	});
 	test("a tool's title is its description's first sentence", async () => {

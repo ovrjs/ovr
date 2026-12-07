@@ -202,7 +202,7 @@ A tool's input schema combines the pattern's parameters, converted by `params` s
 | A status of 500 or more                          | The protocol's internal error, -32603 with the status in its `data`             |
 | A response over 4MB                              | The protocol's internal error, `Response too large`                             |
 
-Each is what the route answered: a status the route writes is the one it sends, for a person or an agent. A GET form's issues, such as a search's, are on the page the route renders, which the agent reads.
+Each is what the route answered: a status the route writes is the one it sends, for a person or an agent. Answer a [GET form's issues](/schema#get-forms), such as a search's, with a 422 and the page, which shows them, so the agent gets an error.
 
 A server error is the app's to fix, so the agent does not get your error page. That needs your app to [catch its errors](/middleware#not-found-and-errors): one that nothing catches leaves `app.fetch`, as from any route.
 
