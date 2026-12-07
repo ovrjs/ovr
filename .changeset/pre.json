@@ -21,6 +21,7 @@
     "bun-sqlstate",
     "codex-review-fixes",
     "context-mcp",
+    "context-reject",
     "control-props",
     "empty-search",
     "linking",
