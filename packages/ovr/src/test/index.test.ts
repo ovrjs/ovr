@@ -347,25 +347,45 @@ describe("fetch", () => {
 		expect(edit.pattern).toBe("/recipes/:id/edit");
 	});
 
-	test("a refused list keeps each row's hidden value, which the page gives again", async () => {
+	test("a refused list keeps each row's hidden value when the page gives it", async () => {
 		const save = Route.post("/save")
-			.fields({ rows: Field.list({ id: Field.hidden(), title: Field.text() }) })
+			.fields({ rows: Field.list({ id: Field.hidden(), name: Field.text() }) })
 			.use((c) => c.reject({ rows: "Please revise" }));
 		const page = Route.get("/edit").use(() =>
-			jsx(save.Form, { values: { rows: [{ id: "7", title: "Original" }] } }),
+			jsx(save.Form, {
+				values: {
+					rows: [
+						{ id: "alice", name: "Alice" },
+						{ id: "bob", name: "Bob" },
+					],
+				},
+			}),
 		);
 		const tester = new Tester({ app: new App().use(page, save) });
-		const res = await tester.fetch(save, {
-			search: { _return: "/edit" },
-			data: { rows: [{ id: "7", title: "Edited" }] },
-		});
-		const html = await (
-			await tester.fetch(res.headers.get("location")!)
-		).text();
+		const refused = async (rows: { id: string; name: string }[]) => {
+			const res = await tester.fetch(save, {
+				search: { _return: "/edit" },
+				data: { rows },
+			});
+			return (await tester.fetch(res.headers.get("location")!)).text();
+		};
 
-		expect(html).toContain("Please revise");
-		expect(html).toContain('value="Edited"');
-		expect(html).toContain('name="rows.0.id" value="7"');
+		// a row removed, or rows moved, keep their own IDs
+		const removed = await refused([{ id: "bob", name: "Bob" }]);
+		expect(removed).toContain("Please revise");
+		expect(removed).toContain('name="rows.0.id" value="bob"');
+		const moved = await refused([
+			{ id: "bob", name: "Bob" },
+			{ id: "alice", name: "Alice" },
+		]);
+		expect(moved).toContain('name="rows.0.id" value="bob"');
+		expect(moved).toContain('name="rows.1.id" value="alice"');
+
+		// an ID the page does not give is the page's in its place
+		const forged = await refused([{ id: "mallory", name: "Edited" }]);
+		expect(forged).not.toContain("mallory");
+		expect(forged).toContain('value="Edited"');
+		expect(forged).toContain('name="rows.0.id" value="alice"');
 	});
 
 	test("a route's parameters and search are its URL's", async () => {

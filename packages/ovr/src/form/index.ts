@@ -105,12 +105,22 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 	/**
 	 * @param url URL to remove the form's own params from
-	 * @returns The URL, its search as it was written when it has none of them,
-	 * since a delete writes the whole search again
+	 * @returns The URL, the rest of its search as it was written, which a
+	 * delete would write again, such as `%20` as `+`
 	 */
 	static clean(url: URL) {
-		for (const param of Form.params)
-			if (url.searchParams.has(param)) url.searchParams.delete(param);
+		const own: readonly string[] = Form.params;
+
+		if (own.some((param) => url.searchParams.has(param)))
+			url.search = url.search
+				.slice(1)
+				.split("&")
+				.filter((part) => {
+					// its name read as the search reads it, however it is escaped
+					const [name] = new URLSearchParams(part).keys();
+					return name !== undefined && !own.includes(name);
+				})
+				.join("&");
 
 		return url;
 	}
@@ -202,22 +212,13 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	/**
 	 * @param item What each item of a list is
 	 * @param value Candidate items
-	 * @param url The items were read from a URL, so a hidden cell's value, the
-	 * server's to give, is not taken from it
 	 * @returns The items a list can render, without what a cell cannot
 	 */
-	static #items(item: Field.Item, value: unknown, url = false) {
+	static #items(item: Field.Item, value: unknown) {
 		if (!Array.isArray(value)) return;
 
 		const cell = (field: Field.Cell, value: unknown) => {
-			if (
-				field.type === "file" ||
-				field.type === "password" ||
-				// a row's hidden value, such as its ID, is the server's to give:
-				// state a browser sends back, which is not the server's word, never sets it
-				(url && field.type === "hidden") ||
-				value == null
-			)
+			if (field.type === "file" || field.type === "password" || value == null)
 				return;
 
 			const result = Form.#value().parse(value);
@@ -284,7 +285,6 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 										limit && Array.isArray(value)
 											? value.slice(0, FieldSchema.most(field))
 											: value,
-										limit,
 									);
 						if (items) own(sanitized, name, items);
 						continue;
@@ -356,33 +356,53 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		// initial values come from the server, so no size limit
 		const values = this.#sanitize(initial, false);
 
-		if (!values) return state;
+		if (!values && !state?.values) return state;
 
 		const over: Field.Value.Map = { ...values, ...state?.values };
 
-		// a kept row takes its hidden values, such as its ID, from the page's
-		// row in its place: they are the server's to give, never kept
+		// a row's hidden value, such as its ID, is the server's to give: one
+		// sent back is shown only when the page gives it, in a row of its own,
+		// which may be in another place, as a person can move or remove rows.
+		// Otherwise the row takes the page's value in its place, or none
 		for (const name of this.#lists) {
 			const kept = state?.values?.[name];
-			const given = values[name];
-			if (!Array.isArray(kept) || !Array.isArray(given)) continue;
+			if (!Array.isArray(kept)) continue;
 
+			const given = values?.[name];
+			const rows = Array.isArray(given) ? given : [];
 			const item = this.shape[name]!.item!;
-			over[name] = kept.map((row, place) => {
-				const from = given[place];
-				if (field(item)) return item.type === "hidden" ? (from ?? row) : row;
-				if (
-					!row ||
-					typeof row !== "object" ||
-					!from ||
-					typeof from !== "object"
-				)
-					return row;
+			/** Hidden values the page gives, by cell */
+			const gives = new Map<string, Set<unknown>>();
+			const cell = (row: unknown, key: string) =>
+				key ? (row as Record<string, unknown> | undefined)?.[key] : row;
+			/**
+			 * @param row Kept row
+			 * @param place Its place
+			 * @param key The hidden cell, `""` for a list of hidden values
+			 * @returns The value to show
+			 */
+			const hidden = (row: unknown, place: number, key: string) => {
+				const sent = cell(row, key);
+				let values = gives.get(key);
+				if (!values)
+					gives.set(key, (values = new Set(rows.map((row) => cell(row, key)))));
+				return sent !== undefined && values.has(sent)
+					? sent
+					: cell(rows[place], key);
+			};
 
-				const cells = { ...row };
-				for (const key of Object.keys(item))
-					if (item[key]!.type === "hidden" && Object.hasOwn(from, key))
-						own(cells, key, (from as Record<string, Field.Value.Cell>)[key]!);
+			over[name] = kept.map((row, place) => {
+				if (field(item))
+					return item.type === "hidden" ? (hidden(row, place, "") ?? "") : row;
+				if (!row || typeof row !== "object") return row;
+
+				const cells = { ...row } as Record<string, Field.Value.Cell>;
+				for (const key of Object.keys(item)) {
+					if (item[key]!.type !== "hidden") continue;
+					const value = hidden(row, place, key);
+					if (value === undefined) delete cells[key];
+					else own(cells, key, value);
+				}
 				return cells;
 			}) as Field.Value.Map[string];
 		}

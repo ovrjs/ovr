@@ -261,6 +261,15 @@ describe("Mcp", () => {
 		expect(new URL(res.headers.get("location")!).search).toMatch(
 			/^\?q=two%20words&preview&_form=\w+$/,
 		);
+
+		// and refused again from the page it returned to, which names a form
+		const again = await tester.fetch(save, {
+			search: { _return: "/edit?q=two%20words&preview&_form=stale#row" },
+			data: { title: "a" },
+		});
+		expect(again.headers.get("location")).toMatch(
+			/^http:\/\/localhost\/edit\?q=two%20words&preview&_form=\w+#row$/,
+		);
 	});
 	test("c.reject() needs issues, and a form sent with POST", async () => {
 		const app = new App().use(
@@ -1779,9 +1788,19 @@ describe("Mcp", () => {
 
 		expect((await send("evil.example", "127.0.0.1")).status).toBe(403);
 		expect((await send("evil.example", "::1")).status).toBe(403);
+		// a name that starts like a loopback address, which DNS can point here
+		expect((await send("127.0.0.1.evil.example", "127.0.0.1")).status).toBe(
+			403,
+		);
+		expect((await send("127.evil.example", "::ffff:127.0.0.1")).status).toBe(
+			403,
+		);
 		// this machine by its own names, and a host its visitors reach
 		expect((await send("localhost:3000", "127.0.0.1")).status).toBe(200);
 		expect((await send("127.0.0.1:3000", "::ffff:127.0.0.1")).status).toBe(200);
+		expect((await send("[::1]:3000", "::1")).status).toBe(200);
+		// as a URL writes [::ffff:127.0.0.1]
+		expect((await send("[::ffff:7f00:1]:3000", "127.0.0.1")).status).toBe(200);
 		expect((await send("app.example", "203.0.113.7")).status).toBe(200);
 		expect((await send("app.example", undefined)).status).toBe(200);
 	});

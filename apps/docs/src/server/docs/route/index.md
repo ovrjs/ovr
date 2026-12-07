@@ -58,7 +58,7 @@ const post = Route.get("/posts/:id/:slug")
 	});
 ```
 
-A table's columns are schemas, so `params({ id: posts.shape.id })` checks an ID the same way the database does.
+A table's columns are schemas, so `params({ id: posts.shape.id })` checks an ID the same way the database does, when the column accepts the segment's text, such as a `uuid()` string or a `Field.number()`. A `Schema.number()` column takes only numbers, so add `preprocess(Number)` as above.
 
 ## Wildcard
 

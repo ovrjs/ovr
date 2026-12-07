@@ -384,10 +384,14 @@ export class Mcp<P extends string = string> {
 		const origin = c.req.headers.get(Header.name.origin);
 		if (origin === null) return false;
 
+		// a loopback address, never a name that starts like one, such as
+		// `127.0.0.1.evil.example`. A URL writes an IPv4-mapped one in hex
 		const local = (host: string) =>
 			host === "localhost" ||
 			host.endsWith(".localhost") ||
-			/^127\.|^\[?::1\]?$|^\[?::ffff:127\./.test(host);
+			/^\[?(?:::ffff:)?127(?:\.\d{1,3}){3}\]?$|^\[?::1\]?$|^\[?::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]?$/i.test(
+				host,
+			);
 
 		return (
 			origin !== c.url.origin ||

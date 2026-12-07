@@ -120,7 +120,6 @@ Route.get("/api/:id").use((c) => {
 	c.text(body, status); // plain text
 	c.json(data, status); // JSON
 	c.redirect(location, status); // redirect to a location, or a route without parameters
-	c.reject(messages); // a form's issues, back to the form or a 422 for an agent, see Schema
 
 	c.cookie.set(name, value, options); // set cookie
 
@@ -131,6 +130,8 @@ Route.get("/api/:id").use((c) => {
 	return <p>stream</p>;
 });
 ```
+
+A POST route answers its form's issues with `c.reject(messages)`: back to the form for a browser, a 422 for an agent. See [Schema](/schema#errors-after-parsing).
 
 ### Return value
 

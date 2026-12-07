@@ -185,7 +185,7 @@ A unique constraint is the reliable way to prevent duplicates. `INSERT … ON CO
 
 ```ts
 try {
-	await database.sql`UPDATE ${database.posts} SET ${database.sql.set(database.posts, result.updates)} WHERE ...`;
+	await database.sql`UPDATE ${database.posts} SET ${database.sql.set(database.posts, updates)} WHERE ...`;
 } catch (error) {
 	if (Database.unique(error, "posts_author_title_key"))
 		return c.reject({ title: "Already used" });

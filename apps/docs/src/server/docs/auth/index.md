@@ -174,7 +174,16 @@ app.use(
 );
 ```
 
-The form has one optional field, the passkey's name, such as "Laptop", and its button is "Add passkey". Its `add.Issue` is customized as the others are. With children of your own, write the field yourself, `<input name="name" maxlength="64" />`, or leave it out. The passkey is for the same account, so either signs in as it, and an authenticator that already holds one of the account's is not asked to make another. A passkey outlasts the session that adds it, so adding one asks for a recent sign-in: within ten minutes, in that browser. After that, the form first asks for a passkey the person already has, which starts their session again, and they press the button once more to add the new one. They do not sign out. Without a session the prompt is refused with a 401.
+The form has one optional field, the passkey's name, such as "Laptop", and its button is "Add passkey". Its `add.Issue` is customized as the others are. Children of your own replace the field and the button, so write both, or leave the field out:
+
+```tsx
+<add.Form>
+	<input name="name" maxlength="64" placeholder="Laptop" />
+	<button>Add passkey</button>
+</add.Form>
+```
+
+The passkey is for the same account, so either signs in as it, and an authenticator that already holds one of the account's is not asked to make another. A passkey outlasts the session that adds it, so adding one asks for a recent sign-in: within ten minutes, in that browser. After that, the form first asks for a passkey the person already has, which starts their session again, and they press the button once more to add the new one. They do not sign out. Without a session the prompt is refused with a 401.
 
 `auth.passkeys(c)` lists the signed-in user's passkeys, oldest first. Each has what tells it apart in a list:
 

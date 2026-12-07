@@ -195,15 +195,20 @@ const update = Route.post("/posts/:id")
 		"Change a post. Send the fields to change; the others stay as they are.",
 	)
 	// a field an agent may leave out is optional here, though the table's is not
-	.fields({ title: title.optional(), body: body.optional(), tags })
+	.fields({ title: title.optional(), body: body.optional() })
 	.use(async (c) => {
 		const result = await c.data();
 		if (result.issues) return c.reject();
 
+		// an emptied title is `null`, which its column refuses
+		const { title, ...rest } = result.updates;
+		if (title === null) return c.reject({ title: "A post needs a title" });
+		const updates = title === undefined ? rest : { ...rest, title };
+
 		// nothing was sent: `sql.set` needs a column
-		if (Object.keys(result.updates).length)
+		if (Object.keys(updates).length)
 			await database.sql`
-				UPDATE ${database.posts} SET ${database.sql.set(database.posts, result.updates)}
+				UPDATE ${database.posts} SET ${database.sql.set(database.posts, updates)}
 				WHERE id = ${c.params.id}
 			`;
 
@@ -211,7 +216,7 @@ const update = Route.post("/posts/:id")
 	});
 ```
 
-A form sends every field it has, so for a person nothing is left out: an emptied field is cleared. A browser sends nothing for a box that is not ticked, so a checkbox, a radio or checkbox group, and a select with `multiple()` always count as sent. An [agent](/agents#tools) sends only the arguments it gives, so one that sends `{ id, title }` changes the title and nothing else, and clears a field by sending it empty or `null`. A required field must be in every request, from a person or an agent, so make a field `.optional()` in the update route when an agent may leave it out. Sent empty, it is then `null` in the updates, which a column that is `NOT NULL` refuses, so check it or let the database's error become a message with [`c.reject`](#errors-after-parsing).
+A form sends every field it has, so for a person nothing is left out: an emptied field is cleared. A browser sends nothing for a box that is not ticked, so a checkbox, a radio or checkbox group, and a select with `multiple()` always count as sent. An [agent](/agents#tools) sends only the arguments it gives, so one that sends `{ id, title }` changes the title and nothing else, and clears a field by sending it empty or `null`. A required field must be in every request, from a person or an agent, so make a field `.optional()` in the update route when an agent may leave it out. Sent empty, it is then `null` in the updates, which `sql.set` takes only for a `.nullable()` column, such as `body` here. For a column that is not, such as `title`, check for `null` and leave it out, as above.
 
 ### Errors after parsing
 
@@ -455,7 +460,7 @@ return c.redirect(result.back ?? list.url(), 303);
 
 It is kept in a cookie, compressed, for an hour. Only the app's own host can set the cookie, no script can read it, and the address names it with a short ID, such as `?_form=3f9a2c1e`. So nothing a person typed is in an address, a history, or a log, and the page opened without the ID starts over. A file and a password are never kept.
 
-A cookie holds about 4 KB, which is a long form once it is compressed: a recipe of 100 ingredients, its steps, and its notes. When there is more, values are left out, from the form's last field back, until it fits. The issues are kept, so the person sees what was wrong, but not what they typed in the fields left out. A list shows no more rows than its `max()`, and a row's hidden value, such as its ID, is the page's to give.
+A cookie holds about 4 KB, which is a long form once it is compressed: a recipe of 100 ingredients, its steps, and its notes. When there is more, values are left out, from the form's last field back, until it fits. The issues are kept, so the person sees what was wrong, but not what they typed in the fields left out. A list shows no more rows than its `max()`, and a row's hidden value, such as its ID, is the page's to give: a row keeps the one it was sent with when the page gives it too, so rows a person moved or removed keep their own.
 
 The form shows a refusal itself. For the page around it, `route.issues(c)` says whether a submission was refused, such as to open the `<details>` the form is in:
 
