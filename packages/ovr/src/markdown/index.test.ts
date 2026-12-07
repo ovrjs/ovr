@@ -588,6 +588,36 @@ describe("Markdown", () => {
 		).toBe("A\n\nB\n");
 	});
 
+	test("nothing after main is rendered, and what it started is ended", async () => {
+		let ended = false;
+		function* footer() {
+			try {
+				// never ends by itself
+				for (;;) yield h("p", null, "Footer");
+			} finally {
+				ended = true;
+			}
+		}
+		expect(
+			await md(
+				h("body", null, h("main", null, h("p", null, "Hello")), footer()),
+			),
+		).toBe("Hello\n");
+		expect(ended).toBe(true);
+		// nor is what a skipped element holds
+		expect(
+			await md(
+				h(
+					"p",
+					null,
+					"Icon ",
+					h("svg", null, h("path", { d: "M0" }), "x"),
+					"after",
+				),
+			),
+		).toBe("Icon after\n");
+	});
+
 	test("finds main inside any wrapper, such as a custom element", async () => {
 		expect(
 			await md(

@@ -969,7 +969,8 @@ export class Route<
 				`Route path "${path}" would start with "//", which is read as another host`,
 			);
 		const { search, hash } = options ?? {};
-		const query = String(Route.#query(search));
+		// most links have no search
+		const query = search ? String(Route.#query(search)) : "";
 
 		return (path +
 			// an empty search adds nothing

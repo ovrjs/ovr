@@ -170,7 +170,12 @@ export class Context<
 	readonly res = new PreparedResponse();
 
 	/** Get and set cookies, a cookie set with `maxAge: 0` is deleted. */
-	readonly cookie = new Cookie(this);
+	get cookie() {
+		return (this.#cookie ??= new Cookie(this));
+	}
+
+	/** Made when the request first reads or sets a cookie */
+	#cookie: Cookie | undefined;
 
 	/** Forwarded app options */
 	readonly #options: App.Options;
@@ -182,7 +187,7 @@ export class Context<
 	#parsed?: Promise<Context.Result<Shape>>;
 
 	/** Functions memoized for the request, each with its results by argument */
-	readonly #memos = new Map<Function, Function>();
+	#memos: Map<Function, Function> | undefined;
 
 	/** Finishes `c.reject()`'s response as it is sent, if it is still the response */
 	#rejected: (() => Promise<void>) | undefined;
@@ -411,7 +416,7 @@ export class Context<
 	 * @returns The function, which runs once for each set of arguments
 	 */
 	memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-		let memoized = this.#memos.get(fn) as ((...args: A) => R) | undefined;
+		let memoized = this.#memos?.get(fn) as ((...args: A) => R) | undefined;
 
 		if (!memoized) {
 			const root: Results = new Map();
@@ -430,7 +435,7 @@ export class Context<
 				return results.get(returned) as R;
 			};
 
-			this.#memos.set(fn, memoized);
+			(this.#memos ??= new Map()).set(fn, memoized);
 		}
 
 		return memoized;
@@ -583,7 +588,7 @@ export class Context<
 			const { result, issues } = await found();
 			const state = await form.state(
 				issues,
-				result.issues ? result.values : submitted.get(result),
+				result.issues ? result.values : submitted.get(result)?.(),
 			);
 			if (state !== undefined)
 				// with the form it was sent to, the only one that shows it

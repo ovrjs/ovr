@@ -1,4 +1,4 @@
-import { Codec } from "./index.js";
+import { Codec, Header } from "./index.js";
 import { describe, expect, test } from "vitest";
 
 /**
@@ -57,5 +57,17 @@ describe("Codec.read", () => {
 			expect(await Codec.read(state.body, 10)).toBeUndefined();
 			expect(state.cancelled).toBe(true);
 		}
+	});
+});
+
+describe("Header.quality", () => {
+	test("a type asked for by name, in any case, and not by a wildcard", () => {
+		const browser =
+			"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+		expect(Header.quality(browser, "text/markdown", true)).toBe(0);
+		expect(Header.quality(browser, "text/markdown")).toBe(0.8);
+		expect(Header.quality("Text/Markdown;q=0.5", "text/markdown", true)).toBe(
+			0.5,
+		);
 	});
 });

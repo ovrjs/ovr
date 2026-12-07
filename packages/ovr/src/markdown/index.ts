@@ -212,6 +212,11 @@ class Writer {
 		this.#base = options.base ?? options.context?.url;
 	}
 
+	/** `<main>` has ended, so nothing after it is written */
+	get done() {
+		return this.#main === "after";
+	}
+
 	/** @returns The rest of the Markdown */
 	end() {
 		this.#finish();
@@ -228,6 +233,11 @@ class Writer {
 			for (const child of chunk.chunks) this.chunk(child);
 		} else if (chunk instanceof Tag) {
 			if (!chunk.props) return this.#close(chunk.name);
+			if (this.#skipping) {
+				// inside a skipped element, only its depth is counted
+				if (!(chunk instanceof Leaf) && !chunk.closed) this.#skipping++;
+				return;
+			}
 
 			let attrs: Record<string, string> | undefined;
 			for (const name in chunk.props) {
@@ -1277,13 +1287,16 @@ class Writer {
 	/** Resolves a relative URL without a base, which is written relative again */
 	static readonly #relative = "https://relative.invalid/";
 
+	/** Origin of {@link Writer.#relative} */
+	static readonly #relativeOrigin = "https://relative.invalid";
+
 	/**
 	 * @param url Resolved URL
 	 * @returns Relative when it was written relative without a base, such as
 	 * `/guide`, and whole when it names its own host, such as `https://docs.example/guide`
 	 */
 	#href(url: URL) {
-		return this.#base || url.origin !== new URL(Writer.#relative).origin
+		return this.#base || url.origin !== Writer.#relativeOrigin
 			? url.href
 			: url.pathname + url.search + url.hash;
 	}
@@ -1478,6 +1491,9 @@ export class Blocks {
 	/** The end of the Markdown is written */
 	#ended = false;
 
+	/** The render is closed, since nothing after `<main>` is written */
+	#stopped = false;
+
 	/**
 	 * @param element Element to render
 	 * @param options Markdown options
@@ -1492,7 +1508,10 @@ export class Blocks {
 	 * wait for before the next step, or `undefined` once all of it is written
 	 */
 	step() {
-		for (let result; (result = this.#render.step());) {
+		for (
+			let result;
+			(result = this.#writer.done ? this.#stop() : this.#render.step());
+		) {
 			if (result instanceof Promise) return result;
 
 			this.#writer.chunk(result);
@@ -1504,6 +1523,16 @@ export class Blocks {
 		this.#ended = true;
 
 		return this.#writer.end() || undefined;
+	}
+
+	/**
+	 * @returns A promise to wait for as the render after `<main>` is closed,
+	 * instead of rendered, then `undefined`
+	 */
+	#stop() {
+		if (this.#stopped) return;
+		this.#stopped = true;
+		return this.#render.close();
 	}
 
 	/** Ends the render if it is not read to its end. */

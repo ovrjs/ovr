@@ -80,6 +80,50 @@ describe("Route schema helpers", () => {
 		expect(canceled).toBe(true);
 	});
 
+	test("a refused form with a streamed file stops its upload instead of reading it", async () => {
+		let canceled = false;
+		let reads = 0;
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					controller.enqueue(
+						new TextEncoder().encode(
+							reads++ === 0
+								? '--audit\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n'
+								: "x".repeat(1024),
+						),
+					);
+				},
+				cancel() {
+					canceled = true;
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+		const route = Route.post("/upload")
+			.fields({ title: Field.text(), file: Field.file().stream() })
+			.use(async (c) => {
+				const result = await c.data();
+				if (result.issues) return c.json(result.issues.length, 422);
+				c.text("accepted");
+			});
+		const res = await new App()
+			.use(route)
+			.fetch("https://example.com/upload", {
+				method: "POST",
+				headers: {
+					"content-type": "multipart/form-data; boundary=audit",
+					origin: "https://example.com",
+				},
+				body,
+				...{ duplex: "half" },
+			});
+		// the title is missing, and the upload never ends
+		expect(res.status).toBe(422);
+		expect(canceled).toBe(true);
+		expect(reads).toBeLessThan(10);
+	});
+
 	test("Route.get parses query params with shape schema via c.data()", async () => {
 		const search = Route.get("/search")
 			.fields({
@@ -859,7 +903,7 @@ describe("editing records", () => {
 				? await form.state(parsed.issues, parsed.values)
 				: await form.state(
 						[new Schema.Issue("valid", ["email"], "Already registered")],
-						submitted.get(parsed),
+						submitted.get(parsed)?.(),
 					);
 			const html = await shown(
 				jsx(

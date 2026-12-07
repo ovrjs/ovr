@@ -342,7 +342,7 @@ export class Trie {
 					const params: Record<string, string> = {};
 					params[this.param.name] = pathname.slice(end);
 					return { route: this.param.route, params };
-				} else if (this.param.child) {
+				} else if (slashIndex !== -1 && this.param.child) {
 					// there's a static node after the param
 					// this is how there can be multiple params, "/" in between
 					const result = this.param.child.find(pathname, slashIndex);

@@ -31,8 +31,11 @@ const render = Symbol("render");
  */
 export const forms = new WeakMap<object, Form<any>>();
 
-/** The values a valid parse was sent, for `c.reject()` to keep with its messages */
-export const submitted = new WeakMap<object, Field.Value.Map | undefined>();
+/**
+ * The values a valid parse was sent, for `c.reject()` to keep with its
+ * messages: read only then, so a form that is not rejected does no more work
+ */
+export const submitted = new WeakMap<object, () => Field.Value.Map>();
 
 /**
  * Most characters of a form's state once it is compressed, which a cookie
@@ -555,6 +558,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		const values: Record<string, unknown> = {};
 		let form: FormData | URLSearchParams;
 		let stream: AsyncGenerator<Multipart.Part> | undefined;
+		/** Stops reading the request's parts, when it is read one at a time */
+		let stop: (() => Promise<unknown>) | undefined;
 
 		if (source instanceof FormData) {
 			form = source;
@@ -568,6 +573,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			// the only other source is a Multipart, read one part at a time
 			form = new FormData();
 			const iter = source[Symbol.asyncIterator]();
+			stop = () => iter.return().catch(() => {});
 			/** Files chosen for each streamed field */
 			const chosen = new Map<string, number>();
 			/**
@@ -679,12 +685,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		}
 
 		if (issues.length) {
-			if (stream) {
-				// invalid result does not expose streamed parts, drain
-				try {
-					for await (const _ of stream);
-				} catch {}
-			}
+			// an invalid result does not expose the streamed parts, so the rest of
+			// the upload is not read
+			if (stream) await stop?.();
 
 			return new Schema.AggregateIssue(issues, this.#sanitize(values));
 		}
@@ -694,7 +697,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			updates: updates as Field.Parse.Updates<Shape>,
 			stream,
 		};
-		submitted.set(result, this.#sanitize(values));
+		submitted.set(result, () => this.#sanitize(values) as Field.Value.Map);
 
 		return result;
 	};

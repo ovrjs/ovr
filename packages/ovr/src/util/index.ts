@@ -118,6 +118,9 @@ export class Header {
 	 */
 	static quality(accept: string | null, mime: string, exact?: boolean) {
 		if (!accept) return 0;
+		// a type asked for by name is in the header, such as a browser's, which
+		// never names Markdown
+		if (exact && !accept.toLowerCase().includes(mime)) return 0;
 		const [type] = mime.split("/");
 		let best = -1;
 		let q = 0;
