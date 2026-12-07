@@ -28,6 +28,7 @@
     "ml-dsa-passkeys",
     "passkey-algorithm",
     "regressions",
+    "reject-sync",
     "result-back",
     "review-fixes",
     "search-values",
