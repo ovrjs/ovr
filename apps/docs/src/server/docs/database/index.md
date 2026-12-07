@@ -187,10 +187,8 @@ A unique constraint is the reliable way to prevent duplicates. `INSERT … ON CO
 try {
 	await database.sql`UPDATE ${database.posts} SET ${database.sql.set(database.posts, result.updates)} WHERE ...`;
 } catch (error) {
-	if (Database.unique(error, "posts_author_title_key")) {
-		const invalid = await result.invalid({ title: "Already used" });
-		return c.redirect(invalid.url, 303);
-	}
+	if (Database.unique(error, "posts_author_title_key"))
+		return c.reject({ title: "Already used" });
 	throw error;
 }
 ```

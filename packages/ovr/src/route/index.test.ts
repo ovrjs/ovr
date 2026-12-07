@@ -1,6 +1,6 @@
 import { App } from "../app/index.js";
 import type { Context } from "../context/index.js";
-import { Field, Form, address, forms } from "../form/index.js";
+import { Field, Form, address, forms, submitted } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
 import type { JSX } from "../jsx/index.js";
 import { Mcp } from "../mcp/index.js";
@@ -237,7 +237,7 @@ describe("Route schema helpers", () => {
 			.fields({ name: Field.text() })
 			.use(async (c) => {
 				const result = await c.data();
-				if (result.issues) return c.redirect(result.url, 303);
+				if (result.issues) return c.reject();
 
 				return c.redirect(result.back ?? "/home", 303);
 			});
@@ -307,10 +307,7 @@ describe("Route schema helpers", () => {
 			.use(async (c) => {
 				const result = await c.data();
 
-				if (result.issues) {
-					c.redirect(result.url, 303);
-					return;
-				}
+				if (result.issues) return c.reject();
 
 				c.text("ok");
 			});
@@ -348,10 +345,7 @@ describe("Route schema helpers", () => {
 			.use(async (c) => {
 				const result = await c.data();
 
-				if (result.issues) {
-					c.redirect(result.url, 303);
-					return;
-				}
+				if (result.issues) return c.reject();
 
 				c.text("ok");
 			});
@@ -391,10 +385,7 @@ describe("Route schema helpers", () => {
 			.use(async (c) => {
 				const result = await c.data();
 
-				if (result.issues) {
-					c.redirect(result.url, 303);
-					return;
-				}
+				if (result.issues) return c.reject();
 
 				c.text("ok");
 			});
@@ -436,10 +427,7 @@ describe("Route schema helpers", () => {
 			.use(async (c) => {
 				const result = await c.data();
 
-				if (result.issues) {
-					c.redirect(result.url, 303);
-					return;
-				}
+				if (result.issues) return c.reject();
 
 				if (result.stream) {
 					for await (const part of result.stream) {
@@ -724,7 +712,10 @@ describe("editing records", () => {
 		if (!result.issues) throw new Error("Expected issues");
 		const restored = await shown(
 			jsx(refused.Form, { params: { id: "1" }, values: post }),
-			page("/posts/1", result.state),
+			page(
+				"/posts/1",
+				await forms.get(refused)!.state(result.issues, result.values),
+			),
 		);
 
 		expect(restored).toContain('value="Typed"');
@@ -786,7 +777,10 @@ describe("editing records", () => {
 		body.set("email", "not an email");
 		const refused = await forms.get(signup)!.parse(body);
 		if (!refused.issues) throw new Error("Expected issues");
-		const request = page("/signup", refused.state);
+		const request = page(
+			"/signup",
+			await forms.get(signup)!.state(refused.issues, refused.values),
+		);
 
 		const plain = await new Render({ markup: jsx(signup.Form, {}) }).string();
 		expect(plain).toContain('name="email"');
@@ -860,14 +854,18 @@ describe("editing records", () => {
 			input.set("title", "");
 			input.set("email", failure === "parse" ? "invalid" : "taken@example.com");
 			const parsed = await form.parse(input);
-			const result = parsed.issues
-				? parsed
-				: await parsed.invalid({ email: "Already registered" });
+			// as `c.reject()` keeps a parse's issues, or its own messages
+			const state = parsed.issues
+				? await form.state(parsed.issues, parsed.values)
+				: await form.state(
+						[new Schema.Issue("valid", ["email"], "Already registered")],
+						submitted.get(parsed),
+					);
 			const html = await shown(
 				jsx(
 					form.bind(
 						{ title: "Old title", tags: ["a"] },
-						await form.read(page("/"), () => ({ state: result.state }), "/"),
+						await form.read(page("/"), () => ({ state }), "/"),
 					).Fields,
 					{},
 				),
@@ -886,7 +884,7 @@ describe("a refused submission", () => {
 		.fields(fields)
 		.use(async (c) => {
 			const result = await c.data();
-			return result.issues ? c.redirect(result.url, 303) : c.text("ok");
+			return result.issues ? c.reject() : c.text("ok");
 		});
 	// another route with the same fields
 	const note = Route.post("/notes/:id/rename")
@@ -963,7 +961,7 @@ describe("a refused submission", () => {
 			.fields({ recipe: Field.hidden(), servings: Field.number().min(1) })
 			.use(async (c) => {
 				const result = await c.data();
-				return result.issues ? c.redirect(result.url, 303) : c.text("ok");
+				return result.issues ? c.reject() : c.text("ok");
 			});
 		const week = Route.get("/week").use(() =>
 			["a", "b", "c"].map((recipe) =>
@@ -1012,7 +1010,7 @@ describe("a refused submission", () => {
 			.fields({ rating: Field.number().int().min(1).max(5) })
 			.use(async (c) => {
 				const result = await c.data();
-				return result.issues ? c.redirect(result.url, 303) : c.text("ok");
+				return result.issues ? c.reject() : c.text("ok");
 			});
 		const page = Route.get("/cook").use(() =>
 			jsx(cook.Form, {
@@ -1140,7 +1138,7 @@ describe("a refused submission", () => {
 			.fields({ recipe: Field.hidden().min(3, "Choose a recipe") })
 			.use(async (c) => {
 				const result = await c.data();
-				return result.issues ? c.redirect(result.url, 303) : c.text("ok");
+				return result.issues ? c.reject() : c.text("ok");
 			});
 		const app = new App().use(
 			pick,
@@ -1211,13 +1209,10 @@ describe("invalid after parsing", () => {
 			.use(async (c) => {
 				const result = await c.data();
 
-				if (result.issues) return c.redirect(result.url, 303);
+				if (result.issues) return c.reject();
 
 				// for example, a unique constraint rejected the insert
-				return c.redirect(
-					(await result.invalid({ email: "Already registered" })).url,
-					303,
-				);
+				return c.reject({ email: "Already registered" });
 			});
 		const app = new App().use(form, signup);
 		const data = new FormData();

@@ -37,7 +37,7 @@ const update = Route.post("/posts/:id")
 - **`Form` is not exported.** The route no longer has the form's `parse`, `shape`, `names`, `parts`, `extend`, `pick`, and `omit`, and `Form.from()` and `Route.Schema` are removed. To share fields, reuse the shape object, typed `Field.Shape`. Parsed fields are typed `Field.Parse.Data<typeof shape>`.
 - **Rendering:** `<route.Form />` renders every field and a submit button. To lay the fields out, give it a function child, which is given `Field`, `Fields`, `component({ name })`, `issues`, and `values`. `route.Field`, `route.Fields`, and `route.component()` are removed. A component shared by routes takes those parts, typed `Field.Bound<typeof fields>`.
 - **Refused submissions:** delete each `.persist()` and `state={...}`. The form reads the request itself, and every field keeps what was sent, except a file and a password. What was sent is kept for an hour in an HttpOnly cookie, where it was in the URL.
-- **Redirect on issues:** redirect to `result.url`; `result.search` is removed.
+- **Answering issues:** `return c.reject()` answers a submission's issues, a 303 back to the form for a browser and a 422 listing them for an agent. `result.search` is removed.
 - **Attributes:** the object each field took is removed. `Field.text({ label: "Name", placeholder: "Ross" })` is `Field.text().label("Name").control({ placeholder: "Ross" })`.
 - **Many values:** `Field.file().multiple()` and `Field.select(options).multiple()` replace `Field.files()` and `Field.multiselect(options)`.
 - **Choices:** a field's choices are its `options`, where they were `values`.
@@ -54,7 +54,7 @@ const update = Route.post("/posts/:id")
 - **`values`:** `<route.Form values={record} />` fills the fields to edit a record.
 - **Controls of your own:** `form.component({ name }).props` is what a field gives its control, its `id`, `name`, `required`, and ARIA attributes, to spread on a control of your own, such as `<select {...rating.props}>` for a number.
 - **`result.updates`** is what a request sets, to update a record with: each field sent, `null` for one sent empty, and nothing for one left out.
-- **`result.invalid(messages)`** puts issues found after parsing, such as a database constraint, on fields: `c.redirect((await result.invalid({ email: "Already registered" })).url, 303)`.
+- **`c.reject(messages)`** puts issues found after parsing, such as a database constraint, on fields: `return c.reject({ email: "Already registered" })`.
 - **`route.issues(c, params)`** reads whether a submission to the route's form was refused, for the page around the form.
 - **Constraints the browser checks too:** `min()` and `max()` write `minlength`, `maxlength`, `min`, and `max`. `step(n)`, `pattern(source)`, and `Field.file().accept(types)` write their attributes and are checked on the server. Date and time fields take `min()` and `max()`.
 - **Choices with labels:** `Field.select({ dinner: "Dinner", crockpot: "Slow cooker" })`, and the same for `radio` and `checkboxes`.

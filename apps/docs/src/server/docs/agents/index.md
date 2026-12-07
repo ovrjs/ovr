@@ -193,14 +193,16 @@ A tool's input schema combines the pattern's parameters, converted by `params` s
 
 #### Errors
 
-| What happened                                    | The agent gets                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| `c.data()` finds issues                          | An error result with each field's message, instead of a redirect back to the form |
-| A parameter its `params` schema rejects          | An issue, like a form's, where a browser would get a 404                          |
-| A response it can act on, such as a 403 or a 404 | An error result with the response's text                                          |
-| A rate limit                                     | An error result that says when to retry                                           |
-| A status of 500 or more                          | The protocol's internal error, -32603 with the status in its `data`               |
-| A response over 4MB                              | The protocol's internal error, `Response too large`                               |
+| What happened                                    | The agent gets                                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| [`c.reject()`](/schema#post-forms)               | A 422 error result with each field's message, `{ issues: [{ path, message }] }` |
+| A parameter its `params` schema rejects          | An issue, like a form's, where a browser would get a 404                        |
+| A response it can act on, such as a 403 or a 404 | An error result with the status, then the response's text                       |
+| A rate limit                                     | An error result that says when to retry                                         |
+| A status of 500 or more                          | The protocol's internal error, -32603 with the status in its `data`             |
+| A response over 4MB                              | The protocol's internal error, `Response too large`                             |
+
+Each is what the route answered: a status the route writes is the one it sends, for a person or an agent. A GET form's issues, such as a search's, are on the page the route renders, which the agent reads.
 
 A server error is the app's to fix, so the agent does not get your error page. That needs your app to [catch its errors](/middleware#not-found-and-errors): one that nothing catches leaves `app.fetch`, as from any route.
 

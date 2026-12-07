@@ -48,7 +48,7 @@ const add = Route.post("/todos")
 	.fields({ text: Field.text().label("Todo") })
 	.use(async (c) => {
 		const result = await c.data();
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		await db.add(result.data.text);
 		c.redirect(list, 303);

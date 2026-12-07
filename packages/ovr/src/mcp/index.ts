@@ -1139,7 +1139,7 @@ export class Mcp<P extends string = string> {
 	 * @param url URL to request
 	 * @param init Method and body
 	 * @param sent The fields the tool call gave, which are all it updates
-	 * @returns The response, or the form's issues instead of the redirect back to it
+	 * @returns The response
 	 */
 	async #run(
 		c: Context,
@@ -1159,20 +1159,12 @@ export class Mcp<P extends string = string> {
 			},
 			signal: c.req.signal,
 		});
-		const call: Parameters<typeof agent.set>[1] = {
-			session,
-			tool: this.#tool(c),
-			...(sent && { sent }),
-		};
-		agent.set(req, call);
+		agent.set(req, { session, tool: this.#tool(c), ...(sent && { sent }) });
 		const res = await this.#app!.fetch(req, { ip: c.ip });
 		// the last page read, after any redirects
 		const content = res.headers.get("content-language");
 		if (language && content) language.content = content;
-		if (!call.issues) return res;
-
-		await res.body?.cancel();
-		return Mcp.#issues(call.issues);
+		return res;
 	}
 
 	/**
@@ -1198,7 +1190,6 @@ export class Mcp<P extends string = string> {
 		const wrote = init !== undefined;
 		for (let i = 0; ; i++) {
 			const res = await this.#run(c, session, url, init, sent);
-			if (typeof res === "string") return Mcp.#result(res, true);
 
 			const location = res.headers.get(Header.name.loc);
 
@@ -1346,11 +1337,11 @@ export class Mcp<P extends string = string> {
 	}
 
 	/**
-	 * @param issues Form issues `c.data()` recorded
-	 * @returns Message for the agent with each field's issue
+	 * @param issues Issues with the call's arguments, found before its route runs
+	 * @returns Message for the agent with each one, as `c.reject()` answers
 	 */
 	static #issues(issues: readonly unknown[]) {
-		return `422 Unprocessable Content\n\n${JSON.stringify({ issues })}`;
+		return `422\n\n${JSON.stringify({ issues })}`;
 	}
 
 	/**

@@ -1198,10 +1198,8 @@ class Base<T extends readonly Table.Any[]> {
 	 * show it as a form error.
 	 *
 	 * ```ts
-	 * if (Database.unique(error, "users_email_key")) {
-	 * 	const invalid = result.invalid({ email: "Already registered" });
-	 * 	return c.redirect(invalid.url, 303);
-	 * }
+	 * if (Database.unique(error, "users_email_key"))
+	 * 	return c.reject({ email: "Already registered" });
 	 * ```
 	 *
 	 * @param error Caught error

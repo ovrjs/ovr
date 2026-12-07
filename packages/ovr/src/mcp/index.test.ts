@@ -83,12 +83,9 @@ function setup() {
 		.fields({ title: Field.text().min(3), draft: Field.checkbox() })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return c.redirect(result.url, 303);
+			if (result.issues) return c.reject();
 			if (result.data.title === "Taken")
-				return c.redirect(
-					(await result.invalid({ title: "Already used" })).url,
-					303,
-				);
+				return c.reject({ title: "Already used" });
 			posts.set(String(posts.size + 1), result.data.title);
 			return c.redirect(list, 303);
 		});
@@ -173,6 +170,94 @@ describe("Mcp", () => {
 
 		// the endpoint's own messages never reach the app's middleware
 		expect(seen).toEqual(["get_posts GET", "post_posts POST", "/posts"]);
+	});
+	test("c.reject() sends a browser back to the form, and an agent a 422 of the issues", async () => {
+		const { app, rpc } = setup();
+		const statuses: (number | undefined)[] = [];
+		app.use(async (c, next) => {
+			await next();
+			if (c.mcp) statuses.push(c.res.status);
+		});
+
+		const short = await rpc("tools/call", {
+			name: "post_posts",
+			arguments: { title: "x", draft: false },
+		});
+		expect(short.body.result.isError).toBe(true);
+		const taken = await rpc("tools/call", {
+			name: "post_posts",
+			arguments: { title: "Taken", draft: false },
+		});
+		expect(taken.body.result.content[0].text).toBe(
+			`422\n\n${JSON.stringify({ issues: [{ path: "title", message: "Already used" }] })}`,
+		);
+		await rpc("tools/call", {
+			name: "post_posts",
+			arguments: { title: "Second", draft: false },
+		});
+		// what the route answered, which middleware sees
+		expect(statuses).toEqual([422, 422, 303]);
+
+		const body = new FormData();
+		body.set("title", "Taken");
+		const res = await app.fetch("http://localhost/posts?_return=%2Fposts", {
+			method: "POST",
+			body,
+			headers: { origin: "http://localhost" },
+		});
+		expect(res.status).toBe(303);
+		expect(res.headers.get("location")).toMatch(
+			/^http:\/\/localhost\/posts\?_form=\w+$/,
+		);
+		expect(res.headers.get("set-cookie")).toContain("HttpOnly");
+	});
+	test("c.reject() needs issues, and a form sent with POST", async () => {
+		const app = new App().use(
+			// it reads `c.data()` itself
+			Route.post("/none")
+				.fields({ title: Field.text() })
+				.use((c) => c.reject()),
+			Route.get("/find")
+				.fields({ q: Field.search() })
+				.use((c) => c.reject({ q: "Too short" })),
+		);
+		const body = new FormData();
+		body.set("title", "Hello");
+
+		await expect(
+			app.fetch("http://localhost/none", {
+				method: "POST",
+				body,
+				headers: { origin: "http://localhost" },
+			}),
+		).rejects.toThrow("c.data() found none");
+		await expect(app.fetch("http://localhost/find?q=a")).rejects.toThrow(
+			"a GET form's page shows its issues",
+		);
+	});
+	test("a GET form's page is what an agent reads, with its issues", async () => {
+		const find = Route.get("/find")
+			.describe("Find posts")
+			.fields({ q: Field.text().min(3, "Too short") });
+		find.use(async (c) => {
+			const result = await c.data();
+			return jsx("main", {
+				children: [
+					jsx(find.Form, {}),
+					!result.issues && `Found ${result.data.q}`,
+				],
+			});
+		});
+		const app = new App().use(new Mcp({ name: "find" }), find);
+		const res = await app.fetch(
+			"http://localhost/mcp",
+			request("tools/call", { name: "get_find", arguments: { q: "a" } }),
+		);
+		const { result } = await res.json();
+
+		// the page the route rendered, not a result put in its place
+		expect(result.isError).toBe(false);
+		expect(result.content[0].text).toContain("Too short");
 	});
 	test("a tool's title is its description's first sentence", async () => {
 		const { app, rpc } = setup();
@@ -692,7 +777,7 @@ describe("Mcp", () => {
 			})
 			.use(async (c) => {
 				const result = await c.data();
-				if (result.issues) return c.redirect(result.url, 303);
+				if (result.issues) return c.reject();
 				const { ingredients, ...rest } = result.data;
 				saved.push({
 					...rest,
@@ -838,7 +923,7 @@ describe("Mcp", () => {
 				})
 				.use(async (c) => {
 					const result = await c.data();
-					if (result.issues) return c.redirect(result.url, 303);
+					if (result.issues) return c.reject();
 					seen.push(result.updates);
 					return "saved";
 				}),
@@ -945,7 +1030,7 @@ describe("Mcp", () => {
 		expect(called).toBe(false);
 		expect(body.result.isError).toBe(true);
 		expect(body.result.content[0].text).toBe(
-			`422 Unprocessable Content\n\n${JSON.stringify({ issues: [{ path: "id", message: "Expected UUID" }] })}`,
+			`422\n\n${JSON.stringify({ issues: [{ path: "id", message: "Expected UUID" }] })}`,
 		);
 	});
 
@@ -1693,7 +1778,7 @@ describe("Mcp", () => {
 				.fields({ text: Field.text() })
 				.use(async (c) => {
 					const result = await c.data();
-					if (result.issues) return;
+					if (result.issues) return c.reject();
 					c.text(`${c.params.id}: ${result.data.text}`);
 				}),
 			// a handler may read the query itself
@@ -1808,7 +1893,7 @@ describe("Mcp", () => {
 			isError: true,
 			content: [
 				{
-					text: `422 Unprocessable Content\n\n${JSON.stringify({ issues: [{ path: "id", message: "Required field" }] })}`,
+					text: `422\n\n${JSON.stringify({ issues: [{ path: "id", message: "Required field" }] })}`,
 				},
 			],
 		});
@@ -1897,7 +1982,7 @@ describe("Mcp", () => {
 				.fields({ id: Field.hidden(), title: Field.text() })
 				.use(async (c) => {
 					const result = await c.data();
-					if (result.issues) return c.redirect(result.url, 303);
+					if (result.issues) return c.reject();
 					return c.json({ path: c.params.id, ...result.data });
 				}),
 		);

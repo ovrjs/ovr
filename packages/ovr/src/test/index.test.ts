@@ -105,7 +105,7 @@ function setup() {
 		.use(async (c) => {
 			if (!(await c.session())) return c.redirect("/login", 303);
 			const result = await c.data();
-			if (result.issues) return c.redirect(result.url, 303);
+			if (result.issues) return c.reject();
 			const { photo, ...data } = result.data;
 			got.data = data;
 			got.updates = Object.keys(result.updates).sort();
@@ -118,7 +118,7 @@ function setup() {
 		.fields({ title: Field.text().min(1) })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return c.redirect(result.url, 303);
+			if (result.issues) return c.reject();
 			return c.json({ id: c.params.id, title: result.data.title });
 		});
 
@@ -153,7 +153,7 @@ function setup() {
 		.fields({ client: Field.hidden() })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return c.redirect(result.url, 303);
+			if (result.issues) return c.reject();
 			await auth.disconnect(c, result.data.client);
 			return c.redirect("/agents", 303);
 		});

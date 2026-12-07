@@ -3171,7 +3171,7 @@ describe("agents", () => {
 				const session = await c.session();
 				if (!session) return c.text("Unauthorized", 401);
 				const result = await c.data();
-				if (result.issues) return;
+				if (result.issues) return c.reject();
 				// an agent's tool call has no sign-in time, so it is never recent
 				const signed = session.started === undefined ? "" : " after signing in";
 				return c.text(`${session.user} wrote ${result.data.text}${signed}`);
@@ -5202,7 +5202,7 @@ describe("a guarded route", () => {
 				const result = await c.data();
 
 				expectTypeOf(session).toEqualTypeOf<Context.Session>();
-				if (result.issues) return c.redirect(result.url, 303);
+				if (result.issues) return c.reject();
 				expectTypeOf(result.data.title).toEqualTypeOf<string>();
 
 				return c.text(`${session.user} added ${result.data.title}`);

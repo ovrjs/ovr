@@ -127,7 +127,7 @@ function setup() {
 		.fields({ id: Field.hidden() })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return c.redirect(result.url, 303);
+			if (result.issues) return c.reject();
 			return c.json({ removed: await auth.remove(c, result.data.id) });
 		});
 	const agents = Route.get("/agents").use(async (c) =>

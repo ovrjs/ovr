@@ -40,7 +40,7 @@ const app = new App().use(
 		.fields({ text: Field.text(), stars: Field.number().optional() })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return;
+			if (result.issues) return c.reject();
 			c.text(`Saved ${result.data.text}`);
 		}),
 	Route.get("/pixel.png")
@@ -62,7 +62,7 @@ const app = new App().use(
 		.fields({ file: Field.file() })
 		.use(async (c) => {
 			const result = await c.data();
-			if (result.issues) return;
+			if (result.issues) return c.reject();
 			const { file } = result.data;
 			c.text(`${file.name} ${file.size} ${await file.text()}`);
 		}),

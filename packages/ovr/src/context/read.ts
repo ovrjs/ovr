@@ -16,7 +16,7 @@ export interface Context<
 	Params extends Record<string, unknown> = Record<string, unknown>,
 > extends Pick<
 	Full<Params>,
-	"req" | "ip" | "url" | "params" | "route" | "session" | "memo"
+	"req" | "ip" | "url" | "params" | "route" | "mcp" | "session" | "memo"
 > {
 	/** Get the request's cookies. */
 	readonly cookie: Pick<CookieType, "get">;

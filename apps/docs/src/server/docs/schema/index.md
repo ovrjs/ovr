@@ -88,7 +88,7 @@ export const signup = Route.post("/signup")
 	.use(async (c) => {
 		const result = await c.data();
 
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		// create account...
 
@@ -97,6 +97,8 @@ export const signup = Route.post("/signup")
 
 export const page = Route.get("/signup").use(() => <signup.Form />);
 ```
+
+`c.reject()` answers a submission's issues. A browser is sent back with a 303 to the form, which shows them, and an [agent's tool call](/agents#errors) gets a 422 that lists them. Return it, as it finishes the response.
 
 The route's `Form` renders the `<form>` _and_ the fields inside by default, and shows what a [refused submission](#a-refused-submission) sent. The button is labelled "Submit"; pass `submit` to change it, for example `<signup.Form submit="Sign up" />`.
 
@@ -196,7 +198,7 @@ const update = Route.post("/posts/:id")
 	.fields({ title: title.optional(), body: body.optional(), tags })
 	.use(async (c) => {
 		const result = await c.data();
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		// nothing was sent: `sql.set` needs a column
 		if (Object.keys(result.updates).length)
@@ -209,28 +211,25 @@ const update = Route.post("/posts/:id")
 	});
 ```
 
-A form sends every field it has, so for a person nothing is left out: an emptied field is cleared. A browser sends nothing for a box that is not ticked, so a checkbox, a radio or checkbox group, and a select with `multiple()` always count as sent. An [agent](/agents#tools) sends only the arguments it gives, so one that sends `{ id, title }` changes the title and nothing else, and clears a field by sending it empty or `null`. A required field must be in every request, from a person or an agent, so make a field `.optional()` in the update route when an agent may leave it out. Sent empty, it is then `null` in the updates, which a column that is `NOT NULL` refuses, so check it or let the database's error become a message with [`result.invalid`](#errors-after-parsing).
+A form sends every field it has, so for a person nothing is left out: an emptied field is cleared. A browser sends nothing for a box that is not ticked, so a checkbox, a radio or checkbox group, and a select with `multiple()` always count as sent. An [agent](/agents#tools) sends only the arguments it gives, so one that sends `{ id, title }` changes the title and nothing else, and clears a field by sending it empty or `null`. A required field must be in every request, from a person or an agent, so make a field `.optional()` in the update route when an agent may leave it out. Sent empty, it is then `null` in the updates, which a column that is `NOT NULL` refuses, so check it or let the database's error become a message with [`c.reject`](#errors-after-parsing).
 
 ### Errors after parsing
 
-Some issues are only found after the data is valid, for example when a database constraint rejects a duplicate email. `result.invalid` puts messages on fields and returns an invalid result with the same `url` as a failed parse, keeping what was sent.
+Some issues are only found after the data is valid, for example when a database constraint rejects a duplicate email. Give `c.reject` a message for each field, and it answers as for a failed parse, keeping what was sent.
 
 ```tsx
 const signup = Route.post("/signup")
 	.fields({ email: Field.email() })
 	.use(async (c) => {
 		const result = await c.data();
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		const [user] = await database.sql`
 			INSERT INTO ${database.users} ${database.sql.values(database.users, result.data)}
 			ON CONFLICT (email) DO NOTHING
 			RETURNING *
 		`.parse(database.users);
-		if (!user) {
-			const invalid = await result.invalid({ email: "Already registered" });
-			return c.redirect(invalid.url, 303);
-		}
+		if (!user) return c.reject({ email: "Already registered" });
 
 		// ...
 	});
@@ -306,7 +305,7 @@ const update = Route.post("/recipes/:id")
 	})
 	.use(async (c) => {
 		const result = await c.data();
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		result.data.steps; // ["Chop", "Fry"]
 		result.data.ingredients; // [{ amount: 2, name: "onion" }, { name: "salt" }]
@@ -437,7 +436,7 @@ ovr also normalizes a few common HTML form quirks before validation:
 
 ## A refused submission
 
-When a route refuses a submission, `c.data()` keeps the issues and what was sent, and its `url` is the page the form is on. There, the form shows it again:
+When a route answers a submission's issues with `c.reject()`, it keeps them and what was sent, and sends the browser back to the page the form is on. There, the form shows it again:
 
 - each field has what the person typed
 - the matching issue message is under its field
@@ -449,7 +448,7 @@ Only the form it was sent to shows it. Another form on the page with the same fi
 A form on more than one page returns to the one it was sent from with `back`, on a submission that passed. A request that names no page, such as an agent's, has none:
 
 ```ts
-if (result.issues) return c.redirect(result.url, 303);
+if (result.issues) return c.reject();
 // ...
 return c.redirect(result.back ?? list.url(), 303);
 ```
@@ -520,7 +519,7 @@ const submit = Route.post("/submit")
 	.use(async (c) => {
 		const result = await c.data();
 
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		const { date } = result.data; // non-streamed date field
 

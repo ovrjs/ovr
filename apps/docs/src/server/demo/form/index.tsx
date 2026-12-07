@@ -32,7 +32,7 @@ export const enroll = Route.post("/demo/form")
 	.use(async (c) => {
 		const result = await c.data();
 
-		if (result.issues) return c.redirect(result.url, 303);
+		if (result.issues) return c.reject();
 
 		if (result.stream) {
 			for await (const _part of result.stream) {

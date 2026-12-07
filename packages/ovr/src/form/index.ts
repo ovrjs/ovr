@@ -31,6 +31,9 @@ const render = Symbol("render");
  */
 export const forms = new WeakMap<object, Form<any>>();
 
+/** The values a valid parse was sent, for `c.reject()` to keep with its messages */
+export const submitted = new WeakMap<object, Field.Value.Map | undefined>();
+
 /**
  * Most characters of a form's state once it is compressed, which a cookie
  * holds: a browser takes about 4 KB of one, its name and attributes too.
@@ -464,22 +467,21 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	}
 
 	/**
-	 * Create an invalid result, with the issues and the values sent kept
-	 * compressed, so the next render can show them.
+	 * Keep the issues and the values sent compressed, so the form's next
+	 * render can show them.
 	 *
 	 * @param issues Issues
-	 * @param values Submitted values, never a file's or a password's
-	 * @returns Invalid result with its state
+	 * @param values Values sent, never a file's or a password's
+	 * @returns The state, `undefined` when even the issues alone are too long
 	 */
-	async #invalid(issues: Schema.Issue[], values: Record<string, unknown>) {
-		const result = new Schema.AggregateIssue(issues, this.#sanitize(values));
-		const kept = result.values;
+	async state(issues: Schema.Issue.List, values?: Field.Value.Map) {
+		const kept = values && { ...values };
 		let state: string | undefined;
 
 		// encode everything first, then leave values out until the state fits
 		for (let i = this.names.length; ; i--) {
 			const text = JSON.stringify({
-				issues: result.issues,
+				issues,
 				id: this.#id,
 				// issues only when nothing is kept
 				...(kept && Object.keys(kept).length ? { values: kept } : {}),
@@ -500,7 +502,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			delete kept[this.names[i - 1]!];
 		}
 
-		return Object.assign(result, { state });
+		return state;
 	}
 
 	/**
@@ -655,23 +657,17 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				} catch {}
 			}
 
-			return this.#invalid(issues, values);
+			return new Schema.AggregateIssue(issues, this.#sanitize(values));
 		}
 
-		return {
+		const result = {
 			data: data as Field.Parse.Data<Shape>,
 			updates: updates as Field.Parse.Updates<Shape>,
 			stream,
-			invalid: (messages: Field.Parse.Messages<Shape>) =>
-				this.#invalid(
-					Object.entries(messages).flatMap(([name, message]) =>
-						typeof message === "string"
-							? [new Schema.Issue("valid", [name], message)]
-							: [],
-					),
-					values,
-				),
 		};
+		submitted.set(result, this.#sanitize(values));
+
+		return result;
 	};
 
 	/**
@@ -2399,16 +2395,6 @@ export namespace Field {
 
 				/** Rest of the multipart parts to stream */
 				readonly stream?: AsyncGenerator<Multipart.Part> | undefined;
-
-				/**
-				 * Create an invalid result for issues found after parsing, for
-				 * example a database constraint, keeping what was sent.
-				 *
-				 * @param messages Issue message by field name
-				 */
-				readonly invalid: (
-					messages: Messages<S>,
-				) => Promise<Schema.Parse.Invalid & Result.Invalid<M>>;
 			} & V
 		>;
 
@@ -2428,13 +2414,6 @@ export namespace Field {
 			 * @template M Extra invalid result metadata
 			 */
 			export type Invalid<M extends object = {}> = {
-				/**
-				 * The issues and the values sent, compressed, which `c.data()`
-				 * keeps for the next render. `undefined` when even the issues
-				 * alone are too long to keep.
-				 */
-				readonly state: string | undefined;
-
 				/** Invalid parses do not expose remaining multipart parts */
 				readonly stream?: never;
 			} & M;

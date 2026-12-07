@@ -37,6 +37,17 @@ const formInvalid = <S extends Field.Shape>(result: Field.Parse.Result<S>) => {
 	return result;
 };
 
+/** An invalid result, with the state `c.reject()` would keep */
+const formKept = async <S extends Field.Shape>(
+	form: Form<S>,
+	result: Field.Parse.Result<S>,
+) => {
+	if (!result.issues) throw new Error("Expected issues");
+	return Object.assign(result, {
+		state: await form.state(result.issues, result.values),
+	});
+};
+
 const decodeState = async <S extends Field.Shape>(
 	state: string | undefined,
 ) => {
@@ -223,7 +234,7 @@ describe("Form schema", () => {
 			tags: Field.select(["a", "b", "c"]).multiple(),
 			uploads: Field.file().multiple(),
 		});
-		const result = formInvalid(await form.parse(new FormData()));
+		const result = await formKept(form, await form.parse(new FormData()));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"roles",
@@ -362,7 +373,7 @@ describe("Form schema", () => {
 
 	test("required text fields are invalid when omitted", async () => {
 		const form = new Form({ name: Field.text(), bio: Field.textarea() });
-		const result = formInvalid(await form.parse(new FormData()));
+		const result = await formKept(form, await form.parse(new FormData()));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"name",
@@ -377,7 +388,7 @@ describe("Form schema", () => {
 			sort: Field.select(["relevance", "newest"]),
 			avatar: Field.file(),
 		});
-		const result = formInvalid(await form.parse(new FormData()));
+		const result = await formKept(form, await form.parse(new FormData()));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"age",
@@ -407,7 +418,7 @@ describe("Form schema", () => {
 		data.set("roles", "owner");
 		data.set("tags", "z");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"role",
@@ -430,7 +441,7 @@ describe("Form schema", () => {
 		data.set("role", "");
 		data.set("sort", "");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"role",
@@ -454,7 +465,7 @@ describe("Form schema", () => {
 		data.set("email", "");
 		data.set("bio", "");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual([
 			"name",
@@ -488,7 +499,7 @@ describe("Form schema", () => {
 		data.set("password", "secret");
 		data.append("avatar", file);
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 
 		expect(result.state).toBeDefined();
@@ -509,7 +520,7 @@ describe("Form schema", () => {
 		data.set("role", "owner");
 		data.set("password", "secret");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 
 		expect(result.state).toBeDefined();
@@ -530,7 +541,7 @@ describe("Form schema", () => {
 		data.set("name", "");
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 
 		expect(state.values?.name).toBe("");
@@ -547,7 +558,7 @@ describe("Form schema", () => {
 		params.set("name", "ross");
 		params.set("role", "owner");
 
-		const result = formInvalid(await form.parse(params));
+		const result = await formKept(form, await form.parse(params));
 		const state = await decodeState(result.state);
 
 		expect(result.state).toBeDefined();
@@ -566,7 +577,7 @@ describe("Form schema", () => {
 		data.set("notes", noise(12_000));
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 
 		expect(result.state).toBeDefined();
@@ -586,7 +597,7 @@ describe("Form schema", () => {
 		data.set("email", "ross@example.com");
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const tampered = {
 			...(await decodeState(result.state)),
 			issues: undefined,
@@ -620,7 +631,7 @@ describe("Form schema", () => {
 		data.set("email", "ross@example.com");
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const url = new URL("https://example.com/form");
 
 		url.searchParams.set("_form", result.state!);
@@ -646,7 +657,7 @@ describe("Form schema", () => {
 		data.set("first", "x");
 		data.set("second", "y");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const url = new URL("https://example.com/form");
 
 		url.searchParams.set("_form", result.state!);
@@ -745,7 +756,7 @@ describe("Form schema", () => {
 		).not.toContain("description");
 
 		// with an issue, the control is described by both, the description first
-		const result = formInvalid(await form.parse(new FormData()));
+		const result = await formKept(form, await form.parse(new FormData()));
 		const url = new URL("https://example.com/form");
 		url.searchParams.set("_form", result.state!);
 		const invalid = await new Render({
@@ -927,7 +938,7 @@ describe("Form schema", () => {
 		params.set("q", "travel backpack");
 		params.set("sort", "oldest");
 
-		const result = formInvalid(await form.parse(params));
+		const result = await formKept(form, await form.parse(params));
 		const url = new URL("https://example.com/search");
 
 		url.searchParams.set("q", "travel backpack");
@@ -959,7 +970,7 @@ describe("Form schema", () => {
 		data.set("password", "secret");
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const url = new URL("https://example.com/form");
 
 		url.searchParams.set(
@@ -1008,7 +1019,7 @@ describe("Form schema", () => {
 			new File(["x"], "avatar.txt", { type: "text/plain" }),
 		);
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 
 		expect(state.values?.name).toBe("ross");
@@ -1025,7 +1036,7 @@ describe("Form schema", () => {
 		data.set("name", "ross");
 		data.set("role", "owner");
 
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 		const state = await decodeState(result.state);
 		const url = new URL("https://example.com/form");
 
@@ -1227,7 +1238,7 @@ describe("Form schema", () => {
 		const multipart = new Multipart(
 			new Request("http://localhost/upload", { method: "POST", body }),
 		);
-		const result = formInvalid(await form.parse(multipart));
+		const result = await formKept(form, await form.parse(multipart));
 		expect(result.stream).toBeUndefined();
 	});
 
@@ -1241,7 +1252,7 @@ describe("Form schema", () => {
 		const multipart = new Multipart(
 			new Request("http://localhost/upload", { method: "POST", body }),
 		);
-		const result = formInvalid(await form.parse(multipart));
+		const result = await formKept(form, await form.parse(multipart));
 
 		expect(result.issues).toHaveLength(1);
 		expect(result.issues[0]?.path[0]).toBe("extra");
@@ -1253,7 +1264,7 @@ describe("Form schema", () => {
 
 		data.set("name", "ross");
 		data.set("extra", "x");
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues).toHaveLength(1);
 		expect(result.issues[0]?.path[0]).toBe("extra");
@@ -1266,7 +1277,7 @@ describe("Form schema", () => {
 		data.set("name", "ross");
 		data.set("constructor", "x");
 		data.set("toString", "y");
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues.map((issue) => issue.path[0])).toEqual(
 			expect.arrayContaining(["constructor", "toString"]),
@@ -1280,7 +1291,7 @@ describe("Form schema", () => {
 		data.set("name", "ross");
 		data.set("extraA", "x");
 		data.set("extraB", "y");
-		const result = formInvalid(await form.parse(data));
+		const result = await formKept(form, await form.parse(data));
 
 		expect(result.issues).toHaveLength(2);
 		expect(result.issues.map((issue) => issue.path[0])).toEqual(
@@ -1725,7 +1736,7 @@ test("a long form is kept compressed, and what cannot fit is left out from the l
 			40,
 		);
 	const parse = async (values: Record<string, string>) =>
-		formInvalid(await form.parse(new URLSearchParams(values))).state;
+		(await formKept(form, await form.parse(new URLSearchParams(values)))).state;
 
 	// more than 3,000 characters, where a value once had 512 and the state 4 KB
 	const kept = await parse({ steps: steps.join("\n"), note });
@@ -1937,7 +1948,8 @@ describe("lines", () => {
 				.lines(),
 		});
 
-		const invalid = formInvalid(
+		const invalid = await formKept(
+			short,
 			await short.parse(new URLSearchParams({ tags: "fall\nwinter" })),
 		);
 		expect(invalid.issues.map((issue) => [issue.path, issue.message])).toEqual([
@@ -2183,7 +2195,7 @@ describe("a list", () => {
 		data.set("ingredients.0.name", "onion");
 		data.set("ingredients.3.amount", "2");
 
-		const invalid = formInvalid(await form.parse(data));
+		const invalid = await formKept(form, await form.parse(data));
 		expect(
 			(await decodeState<typeof form.shape>(invalid.state)).values,
 		).toEqual({
@@ -2212,7 +2224,7 @@ describe("a list", () => {
 		expect(html.match(/name="ingredients\.\d\.name"/g)).toHaveLength(3);
 
 		// a list cleared after it had items stays cleared
-		const cleared = formInvalid(await form.parse(new FormData()));
+		const cleared = await formKept(form, await form.parse(new FormData()));
 		const again = await new Render({
 			markup: ui(form).Field({
 				name: "ingredients",
@@ -2319,7 +2331,7 @@ describe("a list", () => {
 		});
 		const sent = new FormData();
 		sent.set("items.0.note", "ripe");
-		const invalid = formInvalid(await persisted.parse(sent));
+		const invalid = await formKept(persisted, await persisted.parse(sent));
 		const [again] = (
 			await ui(persisted).component({
 				name: "items",
@@ -2348,7 +2360,7 @@ describe("a list", () => {
 		data.set("items.1.amount", "2");
 		data.set("ids.0", "x");
 
-		const invalid = formInvalid(await plain.parse(data));
+		const invalid = await formKept(plain, await plain.parse(data));
 		// agents and the handler get each issue by its place
 		expect(invalid.issues.map((issue) => issue.path)).toEqual([
 			["title"],
@@ -2450,7 +2462,7 @@ describe("a list", () => {
 		for (let place = 0; place < 20000; place++)
 			sparse.append(`items.${place}.a`, "x");
 		const started = performance.now();
-		const result = formInvalid(await wide.parse(sparse));
+		const result = await formKept(wide, await wide.parse(sparse));
 		expect(performance.now() - started).toBeLessThan(2000);
 		expect(result.issues[0]?.message).toBe("At most 3");
 

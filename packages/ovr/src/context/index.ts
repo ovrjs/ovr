@@ -6,26 +6,23 @@ import {
 	address,
 	forms,
 	kept,
+	submitted,
 } from "../form/index.js";
 import { type Options, tools } from "../markdown/index.js";
 import type { Middleware } from "../middleware/index.js";
 import { Multipart } from "../multipart/index.js";
 import { Render } from "../render/index.js";
 import { Route } from "../route/index.js";
+import { Schema } from "../schema/index.js";
 import { Checksum, Header, Method, Mime, type Util } from "../util/index.js";
 
-/**
- * Requests an agent makes through an MCP tool, with the session its token
- * authorizes. `c.data()` adds the form's issues, which the MCP endpoint
- * returns to the agent instead of following the handler's redirect.
- */
+/** Requests an agent makes through an MCP tool, with the session its token authorizes */
 export const agent = new WeakMap<
 	Request,
 	{
 		readonly session?: unknown;
 		/** The fields the tool call gave, which are all it updates */
 		readonly sent?: ReadonlySet<string>;
-		issues?: readonly { readonly path: string; readonly message: string }[];
 		/** The tool a form submits to and its arguments, so a page points to it */
 		readonly tool?: Options[typeof tools];
 	}
@@ -110,21 +107,14 @@ export namespace Context {
 			: Parsed<S>;
 
 	/**
-	 * Parsed fields, with the URL to return to when they are invalid.
+	 * Parsed fields, answered with `c.reject()` when they have issues.
 	 *
 	 * @template S Form shape
 	 */
 	type Parsed<S extends Field.Shape> = Util.Prettify<
 		Field.Parse.Result<
 			S,
-			{
-				/**
-				 * URL to return to: the page the form is on. Its `_form` names
-				 * the cookie that keeps what was refused; a GET form's own URL
-				 * holds its fields.
-				 */
-				readonly url: URL;
-			},
+			{},
 			{
 				/**
 				 * The page the form was sent from, to return to once it is
@@ -440,7 +430,7 @@ export class Context<
 	 * and from the multipart body of any other.
 	 *
 	 * @param options Multipart options for requests with a body
-	 * @returns Parsed form data with possible invalid redirect URL state
+	 * @returns Parsed form data, or its issues to answer with `c.reject()`
 	 */
 	async data(options?: Multipart.Options): Promise<Context.Result<Shape>> {
 		return (this.#parsed ??= (async () => {
@@ -467,103 +457,106 @@ export class Context<
 				agent.get(this.req)?.sent,
 			);
 
-			/**
-			 * @returns The page the form was sent from, when the request names
-			 * one of this origin
-			 */
-			const back = () => {
-				const from = post && this.url.searchParams.get(FormSchema.params[0]);
-				if (!from) return;
-
-				try {
-					const url = new URL(from, this.url);
-
-					// a path that starts with `//` is another host's once it is
-					// written without its origin
-					if (url.origin !== this.url.origin || url.pathname.startsWith("//"))
-						return;
-
-					return FormSchema.clean(url);
-				} catch {
-					// not an address
-				}
-			};
-
-			/**
-			 * Adds the URL to return to, and keeps what was refused for the page
-			 * there to show: in a cookie only that page is sent, named in the URL,
-			 * so nothing a person typed is in an address.
-			 *
-			 * @template R Parse result, with its state
-			 */
-			const invalid = <R extends { state: string | undefined }>(result: R) => {
-				let url = back();
-
-				if (!url) {
-					url = FormSchema.clean(new URL(this.url));
-				}
-
-				// an agent is given the issues, and renders no page
-				if (!agent.get(this.req)) {
-					const [, name] = FormSchema.params;
-
-					// a GET form's submission is the URL, which holds it all
-					if (post) {
-						// tells this submission from another tab's, or an earlier one
-						const id = crypto.randomUUID().slice(0, 8);
-						url.searchParams.set(name, id);
-
-						if (result.state !== undefined)
-							// with the form it was sent to, the only one that shows it
-							this.cookie.set(
-								FormSchema.cookie,
-								`${id}.${address.write(this.url.pathname)}.${result.state}`,
-								{
-									maxAge: kept,
-									httpOnly: true,
-									sameSite: "Strict",
-									secure: true,
-								},
-							);
-					}
-				}
-
-				return Object.assign(result, { url });
-			};
-
-			if (result.issues) {
-				this.#agentIssues(result.issues);
-				return invalid(result) as Context.Result<Shape>;
-			}
-
-			const create = result.invalid;
-
-			return Object.assign(result, {
-				back: back(),
-				invalid: async (messages: Field.Parse.Messages<Field.Shape>) => {
-					const result = await create(messages);
-					this.#agentIssues(result.issues);
-					return invalid(result);
-				},
-			}) as Context.Result<Shape>;
+			return (
+				result.issues ? result : Object.assign(result, { back: this.#back() })
+			) as Context.Result<Shape>;
 		})());
 	}
 
 	/**
-	 * Agents get the issues directly instead of a redirect to the form.
-	 *
-	 * @param issues Parse issues
+	 * @returns The page a form was sent from, when a POST names one of this
+	 * origin
 	 */
-	#agentIssues(
-		issues: readonly { path: readonly PropertyKey[]; message: string }[],
-	) {
-		const call = agent.get(this.req);
-		if (!call) return;
+	#back() {
+		const from =
+			this.req.method !== Method.get &&
+			this.req.method !== Method.head &&
+			this.url.searchParams.get(FormSchema.params[0]);
+		if (!from) return;
 
-		call.issues = issues.map((issue) => ({
-			path: issue.path.map(String).join("."),
-			message: issue.message,
-		}));
+		try {
+			const url = new URL(from, this.url);
+
+			// a path that starts with `//` is another host's once it is
+			// written without its origin
+			if (url.origin !== this.url.origin || url.pathname.startsWith("//"))
+				return;
+
+			return FormSchema.clean(url);
+		} catch {
+			// not an address
+		}
+	}
+
+	/**
+	 * Answers a form sent with issues: those `c.data()` found, and any of
+	 * your own, such as a value already taken.
+	 *
+	 * - A browser is redirected with a 303 back to the page the form was sent
+	 *   from, where the form shows each message and what was typed.
+	 * - An agent's tool call gets a 422 with each field's issue, as
+	 *   `{ issues: [{ path, message }] }`, to fix its call with.
+	 *
+	 * ```ts
+	 * const result = await c.data();
+	 * if (result.issues) return c.reject();
+	 *
+	 * if (await taken(result.data.email))
+	 * 	return c.reject({ email: "Already registered" });
+	 * ```
+	 *
+	 * @param messages Your own message for each field
+	 * @throws Without issues to answer, or for a GET form, whose page shows
+	 * its issues as it renders
+	 */
+	async reject(messages: Field.Parse.Messages<Shape> = {}) {
+		const form = this.route && forms.get(this.route);
+		if (!form) throw new TypeError("c.reject() answers a route with fields");
+		if (this.req.method === Method.get || this.req.method === Method.head)
+			throw new TypeError(
+				"c.reject() answers a form sent with POST, a GET form's page shows its issues",
+			);
+
+		const result = (await this.data())!;
+		const issues: Schema.Issue[] = [...(result.issues ?? [])];
+		for (const [name, message] of Object.entries(messages))
+			if (typeof message === "string")
+				issues.push(new Schema.Issue("valid", [name], message));
+		const [first, ...rest] = issues;
+		if (!first)
+			throw new TypeError(
+				"c.reject() needs issues: c.data() found none, and no messages were given",
+			);
+
+		if (this.mcp)
+			return this.json(
+				{
+					issues: issues.map((issue) => ({
+						path: issue.path.map(String).join("."),
+						message: issue.message,
+					})),
+				},
+				422,
+			);
+
+		const url = this.#back() ?? FormSchema.clean(new URL(this.url));
+		// tells this submission from another tab's, or an earlier one
+		const id = crypto.randomUUID().slice(0, 8);
+		url.searchParams.set(FormSchema.params[1], id);
+
+		const state = await form.state(
+			[first, ...rest],
+			result.issues ? result.values : submitted.get(result),
+		);
+		if (state !== undefined)
+			// with the form it was sent to, the only one that shows it
+			this.cookie.set(
+				FormSchema.cookie,
+				`${id}.${address.write(this.url.pathname)}.${state}`,
+				{ maxAge: kept, httpOnly: true, sameSite: "Strict", secure: true },
+			);
+
+		this.redirect(url, 303);
 	}
 
 	/**
