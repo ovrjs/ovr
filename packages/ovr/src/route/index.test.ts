@@ -1403,6 +1403,16 @@ describe("chained routes", () => {
 		});
 	});
 
+	test("a redirect to a route written in Unicode sends a Location a client can read", async () => {
+		const page = Route.get("/東京").use((c) => c.text("ok"));
+		const app = new App().use(
+			page,
+			Route.get("/old").use((c) => c.redirect(page)),
+		);
+		const res = await app.fetch("https://example.com/old");
+		expect(res.headers.get("location")).toBe("/%E6%9D%B1%E4%BA%AC");
+	});
+
 	test("a root wildcard cannot turn a form action into another origin", () => {
 		const save = Route.post("/*");
 		try {

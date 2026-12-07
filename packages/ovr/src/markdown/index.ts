@@ -471,8 +471,9 @@ class Writer {
 	static #lead(line: string) {
 		return (
 			line
-				// a quote needs no space after it, and a line of `=` makes a heading of the one above
-				.replace(/^(\s*)(>|=+$|(?:[#+-]|-{2,})(?=\s|$))/, "$1\\$2")
+				// a quote needs no space after it, a heading takes up to six `#`, and a
+				// line of `=` makes a heading of the one above
+				.replace(/^(\s*)(>|=+$|(?:#{1,6}|[+-]|-{2,})(?=\s|$))/, "$1\\$2")
 				// the escape goes before the delimiter, one before a digit is text
 				.replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2")
 		);
@@ -1256,7 +1257,7 @@ class Writer {
 	#url(href: string) {
 		try {
 			// parsed first, browsers remove characters such as tabs from the scheme
-			const url = new URL(href, this.#base ?? "http://localhost/");
+			const url = new URL(href, this.#base ?? Writer.#relative);
 			if (Writer.#schemes.has(url.protocol)) return url;
 		} catch {}
 	}
@@ -1273,12 +1274,18 @@ class Writer {
 		);
 	}
 
+	/** Resolves a relative URL without a base, which is written relative again */
+	static readonly #relative = "https://relative.invalid/";
+
 	/**
 	 * @param url Resolved URL
-	 * @returns Relative when there is no base
+	 * @returns Relative when it was written relative without a base, such as
+	 * `/guide`, and whole when it names its own host, such as `https://docs.example/guide`
 	 */
 	#href(url: URL) {
-		return this.#base ? url.href : url.pathname + url.search + url.hash;
+		return this.#base || url.origin !== new URL(Writer.#relative).origin
+			? url.href
+			: url.pathname + url.search + url.hash;
 	}
 
 	/** Raw HTML that starts with a block element, or a comment */

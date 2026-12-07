@@ -496,7 +496,12 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 			const number = exact(value);
 			if (allowed.includes(number)) return number;
 
-			const text = digits(value);
+			// a number beyond 2^53 was already rounded by the driver, so it may
+			// read as a value it is not
+			const text =
+				typeof value === "number" && !Number.isSafeInteger(value)
+					? undefined
+					: digits(value);
 			if (text !== undefined && allowed.includes(BigInt(text)))
 				return BigInt(text);
 

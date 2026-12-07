@@ -355,7 +355,36 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 		if (!values) return state;
 
-		return { id: this.#id, ...state, values: { ...values, ...state?.values } };
+		const over: Field.Value.Map = { ...values, ...state?.values };
+
+		// a kept row takes its hidden values, such as its ID, from the page's
+		// row in its place: they are the server's to give, never kept
+		for (const name of this.#lists) {
+			const kept = state?.values?.[name];
+			const given = values[name];
+			if (!Array.isArray(kept) || !Array.isArray(given)) continue;
+
+			const item = this.shape[name]!.item!;
+			over[name] = kept.map((row, place) => {
+				const from = given[place];
+				if (field(item)) return item.type === "hidden" ? (from ?? row) : row;
+				if (
+					!row ||
+					typeof row !== "object" ||
+					!from ||
+					typeof from !== "object"
+				)
+					return row;
+
+				const cells = { ...row };
+				for (const key of Object.keys(item))
+					if (item[key]!.type === "hidden" && Object.hasOwn(from, key))
+						own(cells, key, (from as Record<string, Field.Value.Cell>)[key]!);
+				return cells;
+			}) as Field.Value.Map[string];
+		}
+
+		return { id: this.#id, ...state, values: over };
 	}
 
 	/**

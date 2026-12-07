@@ -1077,6 +1077,12 @@ describe.each(drivers)("$name", (driver) => {
 				Schema.object({ big: Schema.array(Schema.number()) }),
 			),
 		).rejects.toThrow(Schema.AggregateIssue);
+		// nor as the bigint it was rounded to
+		await expect(
+			db.sql`SELECT ARRAY[9007199254740993]::numeric[] AS big`.parse(
+				Schema.object({ big: Schema.array(Schema.literal(9007199254740992n)) }),
+			),
+		).rejects.toThrow(Schema.AggregateIssue);
 	});
 
 	test("driver decoding does not coerce invalid values inside JSON columns", async () => {

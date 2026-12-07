@@ -185,7 +185,7 @@ export class Context<
 	readonly #memos = new Map<Function, Function>();
 
 	/** Finishes `c.reject()`'s response as it is sent, if it is still the response */
-	#rejected?: () => Promise<void>;
+	#rejected: (() => Promise<void>) | undefined;
 
 	/** Session reader, set by `app.use(auth)` */
 	[sessions]?: () => Promise<Context.Session | null>;
@@ -265,6 +265,8 @@ export class Context<
 	 * @param type `Content-Type` of the body
 	 */
 	#respond(body: BodyInit | null, status: number | undefined, type: string) {
+		// another answer replaces `c.reject()`'s
+		this.#rejected = undefined;
 		this.res.body = body;
 		this.res.status = status;
 		this.res.headers.set(Header.name.type, type);
@@ -292,11 +294,17 @@ export class Context<
 			: L,
 		status: 301 | 302 | 303 | 307 | 308 = 302,
 	) {
+		this.#rejected = undefined;
 		this.res.body = null;
 		this.res.status = status;
 		this.res.headers.set(
 			Header.name.loc,
-			location instanceof Route ? location.url() : String(location),
+			// a header is ASCII: a path such as `/東京` is sent percent-encoded,
+			// and what is already encoded stays as written
+			(location instanceof Route ? location.url() : String(location)).replace(
+				/[^\x21-\x7e]+/gu,
+				encodeURIComponent,
+			),
 		);
 	}
 
@@ -563,7 +571,8 @@ export class Context<
 		const url = this.#back() ?? FormSchema.clean(new URL(this.url));
 		// tells this submission from another tab's, or an earlier one
 		const id = crypto.randomUUID().slice(0, 8);
-		url.searchParams.set(FormSchema.params[1], id);
+		// added to the search as it was written, which `searchParams` would rewrite
+		url.search = `${url.search || "?"}${url.search ? "&" : ""}${FormSchema.params[1]}=${id}`;
 		this.redirect(url, 303);
 		const location = res.headers.get(Header.name.loc);
 
@@ -600,6 +609,8 @@ export class Context<
 
 		const r: unknown = await mw(this, () => this.#run(middleware, i + 1));
 		const { res } = this;
+		// a returned answer replaces `c.reject()`'s
+		if (r !== undefined) this.#rejected = undefined;
 
 		// resolve the return value
 		if (r instanceof Response) {

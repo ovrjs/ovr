@@ -347,6 +347,27 @@ describe("fetch", () => {
 		expect(edit.pattern).toBe("/recipes/:id/edit");
 	});
 
+	test("a refused list keeps each row's hidden value, which the page gives again", async () => {
+		const save = Route.post("/save")
+			.fields({ rows: Field.list({ id: Field.hidden(), title: Field.text() }) })
+			.use((c) => c.reject({ rows: "Please revise" }));
+		const page = Route.get("/edit").use(() =>
+			jsx(save.Form, { values: { rows: [{ id: "7", title: "Original" }] } }),
+		);
+		const tester = new Tester({ app: new App().use(page, save) });
+		const res = await tester.fetch(save, {
+			search: { _return: "/edit" },
+			data: { rows: [{ id: "7", title: "Edited" }] },
+		});
+		const html = await (
+			await tester.fetch(res.headers.get("location")!)
+		).text();
+
+		expect(html).toContain("Please revise");
+		expect(html).toContain('value="Edited"');
+		expect(html).toContain('name="rows.0.id" value="7"');
+	});
+
 	test("a route's parameters and search are its URL's", async () => {
 		const { app, update, file } = setup();
 		const tester = new Tester({ app });

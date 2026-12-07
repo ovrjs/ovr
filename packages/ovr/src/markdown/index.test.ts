@@ -75,6 +75,17 @@ describe("Markdown", () => {
 		expect(result).not.toMatch(/^# /m);
 	});
 
+	test("a link to another site keeps its address without a page's", async () => {
+		expect(
+			await md(h("a", { href: "https://docs.example/guide" }, "Guide")),
+		).toBe("[Guide](https://docs.example/guide)\n");
+	});
+
+	test("a heading marker of any length cannot start a line", async () => {
+		expect(await md(h("p", null, "## Draft"))).toBe("\\## Draft\n");
+		expect(await md(h("p", null, "###### Draft"))).toBe("\\###### Draft\n");
+	});
+
 	test("a submit input that submits elsewhere says where", async () => {
 		expect(
 			await md(

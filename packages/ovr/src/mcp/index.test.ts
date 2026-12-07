@@ -4,6 +4,7 @@ import { Field } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
 import { Route } from "../route/index.js";
 import { Schema } from "../schema/index.js";
+import { Tester } from "../test/index.js";
 import { Mcp } from "./index.js";
 import { describe, expect, test } from "vitest";
 
@@ -228,6 +229,38 @@ describe("Mcp", () => {
 		expect(res.status).toBe(404);
 		expect(res.headers.get("set-cookie")).toBeNull();
 		expect(await res.text()).toBe("Not Found");
+
+		// as is an agent's 422 by an empty one middleware returns
+		const save = Route.post("/save")
+			.describe("Save")
+			.fields({ title: Field.text() })
+			.use((c) => c.reject({ title: "Taken" }));
+		const tester = new Tester({
+			app: new App().use(
+				async (_c, next) => {
+					await next();
+					return new Response(null, { status: 422 });
+				},
+				save,
+				new Mcp(),
+			),
+		});
+		expect((await tester.call(save, { title: "a" })).content).toEqual([
+			{ type: "text", text: "422" },
+		]);
+	});
+	test("c.reject() keeps the return address's query as written", async () => {
+		const save = Route.post("/save")
+			.fields({ title: Field.text() })
+			.use((c) => c.reject({ title: "Taken" }));
+		const tester = new Tester({ app: new App().use(save) });
+		const res = await tester.fetch(save, {
+			search: { _return: "/edit?q=two%20words&preview" },
+			data: { title: "a" },
+		});
+		expect(new URL(res.headers.get("location")!).search).toMatch(
+			/^\?q=two%20words&preview&_form=\w+$/,
+		);
 	});
 	test("c.reject() needs issues, and a form sent with POST", async () => {
 		const app = new App().use(
@@ -1344,6 +1377,29 @@ describe("Mcp", () => {
 
 			expect(result.isError).toBe(true);
 			expect(result.content[0].text).toContain("Expected a file");
+		}
+	});
+
+	test("a streamed file is sent after the other arguments, in any order given", async () => {
+		const upload = Route.post("/upload")
+			.describe("Upload")
+			.fields({ title: Field.text().optional(), file: Field.file().stream() })
+			.use(async (c) => {
+				const result = await c.data();
+				if (result.issues) return c.reject();
+				for await (const part of result.stream ?? []) await part.text();
+				c.json(result.updates);
+			});
+		const tester = new Tester({ app: new App().use(upload, new Mcp()) });
+		const file = { name: "note.txt", text: "hello" };
+
+		for (const args of [
+			{ title: "Draft", file },
+			{ file, title: "Draft" },
+		]) {
+			expect((await tester.call(upload, args)).structuredContent).toEqual({
+				title: "Draft",
+			});
 		}
 	});
 

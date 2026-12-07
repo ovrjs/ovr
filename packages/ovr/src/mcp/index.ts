@@ -973,7 +973,15 @@ export class Mcp<P extends string = string> {
 				);
 		}
 
-		for (const [name, value] of Object.entries(args)) {
+		// a streamed field is read last, after every other part, so it is sent
+		// last, as a browser's form puts its file after the fields before it
+		const ordered = Object.entries(args).sort(
+			([a], [b]) =>
+				Number(Boolean(shape?.[a]?.streaming)) -
+				Number(Boolean(shape?.[b]?.streaming)),
+		);
+
+		for (const [name, value] of ordered) {
 			const field =
 				shape && Object.hasOwn(shape, name) ? shape[name] : undefined;
 			// a parameter is in the path, and also sent when a field has its name
