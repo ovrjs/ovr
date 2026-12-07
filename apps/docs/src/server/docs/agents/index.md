@@ -204,6 +204,22 @@ A tool's input schema combines the pattern's parameters, converted by `params` s
 
 A server error is the app's to fix, so the agent does not get your error page. That needs your app to [catch its errors](/middleware#not-found-and-errors): one that nothing catches leaves `app.fetch`, as from any route.
 
+#### Monitoring
+
+`c.mcp` is `true` when an agent calls a route as a tool, so middleware can tell those calls apart, such as to trace each one:
+
+```ts
+app.use(async (c, next) => {
+	if (!c.mcp) return next();
+
+	const start = performance.now();
+	await next();
+	console.log(c.route!.tool.name(), c.res.status, performance.now() - start);
+});
+```
+
+The endpoint's own messages, such as `tools/list`, don't run the app's middleware.
+
 #### Forms in a page
 
 Pages an agent reads through MCP give each form as the call to its tool, with the arguments the form's address holds, such as a delete beside each item:

@@ -170,6 +170,12 @@ export class Context<
 	/** Matched `Route` instance */
 	readonly route?: Route;
 
+	/**
+	 * `true` when an agent calls the route as a tool, through `Mcp`. The
+	 * tool is `c.route.tool`, such as its name for a trace of each call.
+	 */
+	readonly mcp: boolean;
+
 	/** Contains the arguments to used create the final `Response` */
 	readonly res = new PreparedResponse();
 
@@ -202,6 +208,7 @@ export class Context<
 		this.req = req;
 		this.ip = ip;
 		this.url = new URL(req.url);
+		this.mcp = agent.has(req);
 		this.#options = options;
 	}
 

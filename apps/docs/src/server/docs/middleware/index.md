@@ -81,6 +81,7 @@ Route.get("/api/:id").use((c) => {
 	c.url; // parsed web `URL`
 	c.params; // type-safe route parameters { id: "123" }
 	c.route; // matched `Route`
+	c.mcp; // true for an agent's tool call
 	c.session(); // signed-in session, with app.use(auth)
 	c.cookie.get(name); // get cookie
 	c.multipart(); // multipart form data, part by part

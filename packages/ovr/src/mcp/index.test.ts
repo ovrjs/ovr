@@ -153,6 +153,27 @@ describe("Mcp", () => {
 			),
 		).toThrow(`change one of their patterns`);
 	});
+	test("middleware sees an agent's tool call as one, by its tool's name", async () => {
+		const { app, rpc } = setup();
+		const seen: string[] = [];
+		app.use((c, next) => {
+			seen.push(
+				c.mcp ? `${c.route!.tool.name()} ${c.req.method}` : c.url.pathname,
+			);
+			return next();
+		});
+
+		await rpc("tools/list");
+		await rpc("tools/call", { name: "get_posts", arguments: {} });
+		await rpc("tools/call", {
+			name: "post_posts",
+			arguments: { title: "Second", draft: false },
+		});
+		await app.fetch("http://localhost/posts");
+
+		// the endpoint's own messages never reach the app's middleware
+		expect(seen).toEqual(["get_posts GET", "post_posts POST", "/posts"]);
+	});
 	test("a tool's title is its description's first sentence", async () => {
 		const { app, rpc } = setup();
 		app.use(
