@@ -70,7 +70,7 @@ const Pane = (props: {
 	accept: string;
 	children: o.JSX.Element;
 }) => (
-	<figure class="bg-base-900 text-base-100 steel-rim -mx-4 my-0 flex min-w-0 [scrollbar-gutter:auto] flex-col overflow-hidden shadow-sm sm:mx-0 sm:rounded-md">
+	<figure class="bg-base-900 text-base-100 border-base-700 -mx-4 my-0 flex min-w-0 [scrollbar-gutter:auto] flex-col overflow-hidden border sm:mx-0 sm:rounded-md">
 		{/* the same route, asking for a different type */}
 		<figcaption class="border-base-800 text-base-400 flex justify-between gap-4 border-b px-4 py-2 font-mono text-xs leading-4">
 			<span>

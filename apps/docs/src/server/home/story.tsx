@@ -168,7 +168,7 @@ const Code = (props: {
 
 const Dark = (props: { children: o.JSX.Element; class?: string }) => (
 	<div
-		class={`bg-base-900 text-base-100 steel-rim -mx-4 [scrollbar-gutter:auto] overflow-x-auto font-mono shadow-sm sm:mx-0 sm:rounded-md ${props.class ?? ""}`}
+		class={`bg-base-900 text-base-100 border-base-700 -mx-4 [scrollbar-gutter:auto] overflow-x-auto border font-mono sm:mx-0 sm:rounded-md ${props.class ?? ""}`}
 	>
 		{props.children}
 	</div>
@@ -177,7 +177,7 @@ const Dark = (props: { children: o.JSX.Element; class?: string }) => (
 /** A browser window with the todo page, as a person sees it. */
 const Browser = (props: { click?: boolean }) => (
 	<div class="grid gap-2">
-		<div class="border-secondary bg-background relative overflow-hidden rounded-md border shadow-sm">
+		<div class="border-secondary bg-background relative overflow-hidden rounded-md border">
 			<div class="bg-muted border-secondary flex items-center gap-3 border-b px-3 py-2">
 				<span class="flex gap-1.5" aria-hidden="true">
 					<span class="bg-base-300 size-2.5 rounded-full" />

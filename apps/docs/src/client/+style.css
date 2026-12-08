@@ -1,12 +1,5 @@
 @layer theme, base, components, utilities;
 
-/* the angle of the light on polished silver, registered so it can turn smoothly */
-@property --sheen-angle {
-	syntax: "<angle>";
-	inherits: false;
-	initial-value: 135deg;
-}
-
 @import "uico";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
@@ -125,16 +118,6 @@
 		--accent: var(--base-500);
 		/* the accent, a warm silver, for small touches only */
 		--silver: light-dark(oklch(0.68 0.012 90), oklch(0.86 0.014 90));
-		/* polished silver, the tones of light across a machined edge */
-		--steel-1: light-dark(oklch(0.62 0.01 90), oklch(0.84 0.008 90));
-		--steel-2: light-dark(oklch(0.88 0.008 90), oklch(0.5 0.01 90));
-		--steel-3: light-dark(oklch(0.55 0.01 90), oklch(0.78 0.008 90));
-		--steel-4: light-dark(oklch(0.84 0.008 90), oklch(0.46 0.01 90));
-		--steel-5: light-dark(oklch(0.64 0.01 90), oklch(0.82 0.008 90));
-		/* the tones as gradient stops, to lay along any angle */
-		--steel:
-			var(--steel-1) 0%, var(--steel-2) 28%, var(--steel-3) 52%,
-			var(--steel-4) 76%, var(--steel-5) 100%;
 		--border-radius: 2px;
 
 		--font-family-serif: "Geist Serif", serif;
@@ -190,25 +173,6 @@
 		@apply font-normal;
 	}
 
-	/* outline buttons are rimmed in polished silver */
-	.button.outline {
-		border: 1px solid transparent;
-		background:
-			linear-gradient(var(--color-background) 0 0) padding-box,
-			linear-gradient(var(--sheen-angle), var(--steel)) border-box;
-	}
-
-	/* dark code panels, rimmed in polished steel like a machined bezel */
-	.steel-rim {
-		border: 1px solid transparent;
-		background:
-			linear-gradient(var(--color-base-900) 0 0) padding-box,
-			/* in dark mode the rim sits beside a dark page too, so it is dimmed to a quiet edge */
-				linear-gradient(light-dark(transparent, oklch(0 0 0 / 0.72)) 0 0)
-				border-box,
-			linear-gradient(var(--sheen-angle), var(--steel)) border-box;
-	}
-
 	/* inline code sits on a small plate of brushed silver, a little smaller than the text */
 	:not(pre) > code {
 		border: none;
@@ -221,52 +185,12 @@
 		font-size: 0.85em;
 	}
 
-	/* pointed at, the light on the silver turns a little, like tilting it */
-	@media (prefers-reduced-motion: no-preference) {
-		.button.outline {
-			transition: --sheen-angle 0.7s ease;
-		}
-
-		.button.outline:is(:hover, :focus-visible) {
-			--sheen-angle: 170deg;
-		}
-	}
-
-	/* pointed at, pressed, or the current page, a ghost button gets a thin plate of brushed silver under it */
 	:is(.button, button).ghost:is(
-			:hover,
 			:focus-visible,
 			[aria-pressed="true"],
 			[aria-current="page"]
 		) {
-		box-shadow:
-			inset 0 1px 0 color-mix(in oklab, white 35%, transparent),
-			inset 0 0 0 1px color-mix(in oklab, var(--silver) 30%, transparent);
-		background-image: linear-gradient(
-			to bottom,
-			color-mix(in oklab, var(--silver) 24%, transparent),
-			color-mix(in oklab, var(--silver) 10%, transparent)
-		);
-	}
-
-	/* solid buttons are brushed metal, lit along the top edge */
-	:is(.button, button):not(
-		.secondary,
-		.ghost,
-		.outline,
-		.accent,
-		.destructive
-	) {
-		box-shadow:
-			inset 0 1px 0 color-mix(in oklab, white 25%, transparent),
-			inset 0 -1px 0 color-mix(in oklab, black 25%, transparent),
-			0 1px 2px color-mix(in oklab, black 20%, transparent);
-		background-image: linear-gradient(
-			to bottom,
-			color-mix(in oklab, white 16%, transparent),
-			transparent 55%,
-			color-mix(in oklab, black 12%, transparent)
-		);
+		background-color: var(--muted-background);
 	}
 
 	/* the nav and contents are plain links, underlined in silver when pointed at or current */

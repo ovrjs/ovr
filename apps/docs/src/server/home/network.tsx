@@ -14,7 +14,7 @@ export const Network = () => {
 	return (
 		<network-demo class="block" data-mode={mode}>
 			<figure class="my-0">
-				<div class="border-secondary bg-background [scrollbar-gutter:auto] overflow-hidden rounded-md border font-mono text-xs shadow-sm [--name:6.5rem] sm:[--name:9rem]">
+				<div class="border-secondary bg-background [scrollbar-gutter:auto] overflow-hidden rounded-md border font-mono text-xs [--name:6.5rem] sm:[--name:9rem]">
 					<div class="bg-muted border-secondary text-muted-foreground flex [scrollbar-gutter:auto] gap-4 overflow-hidden border-b px-3 whitespace-nowrap">
 						{["Elements", "Console", "Sources", "Network", "Performance"].map(
 							(tab) => (
