@@ -386,7 +386,7 @@ export const Story = async () => {
 					<Step
 						n={2}
 						lines={[
-							[23, 26],
+							[25, 25],
 							[32, 37],
 						]}
 						snippet={[[32, 37]]}
