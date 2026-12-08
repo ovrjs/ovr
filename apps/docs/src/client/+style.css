@@ -281,7 +281,8 @@
 
 	/* played as you scroll: it stays on screen while the track beside it scrolls */
 	stream-demo:defined {
-		@apply sticky top-6;
+		/* beside the source, level with its code below the file name */
+		@apply sticky top-6 lg:top-[calc(--spacing(6)+34px)];
 
 		pre {
 			@apply max-h-[30vh] overflow-y-auto;
