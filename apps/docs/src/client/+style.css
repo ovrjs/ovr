@@ -221,6 +221,12 @@
 		@apply leading-6.5;
 	}
 
+	/* paragraphs a touch softer than the headings, from whatever color they inherit;
+	   color utilities sit in a later layer, so they still win */
+	p {
+		color: color-mix(in oklab, currentColor 88%, var(--background));
+	}
+
 	blockquote {
 		border: var(--border);
 		border-radius: var(--border-radius);

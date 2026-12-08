@@ -344,15 +344,15 @@ export const Story = async () => {
 		<scroll-story class="block">
 			<div class="grid gap-x-12 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
 				<div class="hidden pt-10 lg:block">
-					{/* centered in the window once stuck, and never closer than the top gap */}
-					<div class="sticky top-[max(1.5rem,calc(50vh-25rem))]">
+					{/* stuck a little below the top of the window */}
+					<div class="sticky top-6">
 						<p class="caption mt-0 mb-2">todos.tsx</p>
 						<Dark>
-							{/* tighter lines, so the whole source fits beside the steps */}
+							{/* tighter lines, capped and shorter than the window so there's room below */}
 							<Code
 								data-code
 								lines={[[1, lines.length]]}
-								class="max-h-[calc(100vh-5rem)] [scrollbar-width:none] overflow-y-auto py-3 leading-[1.125rem]"
+								class="max-h-[min(40rem,calc(100vh-10rem))] [scrollbar-width:none] overflow-y-auto py-3 leading-[1.125rem]"
 							/>
 						</Dark>
 					</div>
