@@ -230,6 +230,20 @@ describe("Mcp", () => {
 		expect(res.headers.get("set-cookie")).toBeNull();
 		expect(await res.text()).toBe("Not Found");
 
+		// or by a body of its own, the redirect kept
+		app.use(async (c, next) => {
+			await next();
+			if (c.url.searchParams.has("stream"))
+				c.res.body = new Response("Replaced").body;
+		});
+		const streamed = await app.fetch("http://localhost/posts?stream", {
+			method: "POST",
+			body,
+			headers: { origin: "http://localhost" },
+		});
+		expect(streamed.headers.get("set-cookie")).toBeNull();
+		expect(await streamed.text()).toBe("Replaced");
+
 		// as is an agent's 422 by an empty one middleware returns
 		const save = Route.post("/save")
 			.describe("Save")
@@ -269,6 +283,22 @@ describe("Mcp", () => {
 		});
 		expect(again.headers.get("location")).toMatch(
 			/^http:\/\/localhost\/edit\?q=two%20words&preview&_form=\w+#row$/,
+		);
+
+		// a name that starts with `?` is another name, as is an empty part
+		const asked = await tester.fetch(save, {
+			search: { _return: "/edit?%3Fq=a&&?_form=keep&_form=stale" },
+			data: { title: "a" },
+		});
+		expect(new URL(asked.headers.get("location")!).search).toMatch(
+			/^\?%3Fq=a&&\?_form=keep&_form=\w+$/,
+		);
+		const first = await tester.fetch(save, {
+			search: { _return: "/edit?_form=stale&?q=a" },
+			data: { title: "a" },
+		});
+		expect(new URL(first.headers.get("location")!).searchParams.get("?q")).toBe(
+			"a",
 		);
 	});
 	test("c.reject() needs issues, and a form sent with POST", async () => {

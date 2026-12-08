@@ -587,7 +587,11 @@ export class Context<
 		const location = res.headers.get(Header.name.loc);
 
 		this.#rejected = async () => {
-			if (res.status !== 303 || res.headers.get(Header.name.loc) !== location)
+			if (
+				res.status !== 303 ||
+				res.headers.get(Header.name.loc) !== location ||
+				res.body !== null
+			)
 				return;
 
 			const { result, issues } = await found();

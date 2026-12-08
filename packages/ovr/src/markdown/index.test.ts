@@ -98,6 +98,39 @@ describe("Markdown", () => {
 		expect(await md(h("p", null, "a", h("br"), "\u0000# b"))).not.toMatch(
 			/^# b/m,
 		);
+		// nor after source of only spaces
+		expect(
+			await md(h("p", null, Render.raw({ markdown: " " }), "## Draft")),
+		).toBe("\\## Draft\n");
+		expect(
+			await md(h("p", null, Render.raw({ markdown: "" }), "## Draft")),
+		).toBe("\\## Draft\n");
+		// an emphasis keeps the spaces of its source outside
+		expect(
+			await md(
+				h(
+					"p",
+					null,
+					"Before",
+					h("strong", null, Render.raw({ markdown: " " })),
+					"after",
+				),
+			),
+		).toBe("Before after\n");
+		expect(
+			await md(
+				h(
+					"p",
+					null,
+					"Before",
+					h("strong", null, Render.raw({ markdown: " bold" })),
+				),
+			),
+		).toBe("Before **bold**\n");
+		// and a line of source keeps its end, a line break's two spaces
+		expect(
+			await md(h("p", null, Render.raw({ markdown: "First  \nSecond" }))),
+		).toBe("First  \nSecond\n");
 	});
 
 	test("a heading marker of any length cannot start a line", async () => {

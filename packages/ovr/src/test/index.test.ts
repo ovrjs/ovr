@@ -397,6 +397,25 @@ describe("fetch", () => {
 		expect(forged).not.toContain('value="alice"');
 	});
 
+	test("a refused row keeps a numeric ID the page writes as text", async () => {
+		const save = Route.post("/save")
+			.fields({ rows: Field.list({ id: Field.hidden(), name: Field.text() }) })
+			.use((c) => c.reject({ rows: "Please revise" }));
+		const page = Route.get("/edit").use(() =>
+			jsx(save.Form, { values: { rows: [{ id: 7, name: "Soup" }] } }),
+		);
+		const tester = new Tester({ app: new App().use(page, save) });
+		const res = await tester.fetch(save, {
+			search: { _return: "/edit" },
+			data: { rows: [{ id: "7", name: "Stew" }] },
+		});
+		const html = await (
+			await tester.fetch(res.headers.get("location")!)
+		).text();
+		expect(html).toContain('value="Stew"');
+		expect(html).toContain('name="rows.0.id" value="7"');
+	});
+
 	test("a route's parameters and search are its URL's", async () => {
 		const { app, update, file } = setup();
 		const tester = new Tester({ app });

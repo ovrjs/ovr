@@ -111,16 +111,20 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	static clean(url: URL) {
 		const own: readonly string[] = Form.params;
 
-		if (own.some((param) => url.searchParams.has(param)))
-			url.search = url.search
+		if (own.some((param) => url.searchParams.has(param))) {
+			const search = url.search
 				.slice(1)
 				.split("&")
 				.filter((part) => {
-					// its name read as the search reads it, however it is escaped
-					const [name] = new URLSearchParams(part).keys();
-					return name !== undefined && !own.includes(name);
+					// its name read as the search reads it, however it is escaped.
+					// After `&`, a name's own leading `?` is kept
+					const [name] = new URLSearchParams(`&${part}`).keys();
+					return name === undefined || !own.includes(name);
 				})
 				.join("&");
+			// the setter removes one leading `?`, not one of the first name's
+			url.search = search && `?${search}`;
+		}
 
 		return url;
 	}
@@ -373,7 +377,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			const rows = Array.isArray(given) ? given : [];
 			const item = this.shape[name]!.item!;
 			/** Hidden values the page gives, by cell */
-			const gives = new Map<string, Set<unknown>>();
+			const gives = new Map<string, Set<string | undefined>>();
 			const cell = (row: unknown, key: string) =>
 				key ? (row as Record<string, unknown> | undefined)?.[key] : row;
 			/**
@@ -382,10 +386,14 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			 * @returns The value to show, if the page gives it
 			 */
 			const hidden = (row: unknown, key: string) => {
-				const sent = cell(row, key);
+				// as the page writes it, so an ID of `7` is the `"7"` sent back
+				const text = (row: unknown) => {
+					const value = cell(row, key);
+					return value == null ? undefined : String(value);
+				};
+				const sent = text(row);
 				let values = gives.get(key);
-				if (!values)
-					gives.set(key, (values = new Set(rows.map((row) => cell(row, key)))));
+				if (!values) gives.set(key, (values = new Set(rows.map(text))));
 				if (sent !== undefined && values.has(sent)) return sent;
 			};
 
@@ -1269,9 +1277,8 @@ class FieldSchema<
 	 * item left empty is left out, so a person clears a row to remove it.
 	 */
 	static items(item: Field.Item): Field.Read {
-		// a hidden cell, such as a row's ID, is sent with an empty row too
-		const filled = (cell: Field.Cell, value: Field.Input) =>
-			value !== undefined && value !== false && cell.type !== "hidden";
+		const filled = (value: Field.Input) =>
+			value !== undefined && value !== false;
 
 		return (all, name) => {
 			// each row's own entries, found in one pass: reading a cell from
@@ -1292,7 +1299,7 @@ class FieldSchema<
 
 				if (item instanceof FieldSchema) {
 					const value = item.#read(data, at) as Field.Input.Cell;
-					if (filled(item, value)) (items as Field.Input.Cell[]).push(value);
+					if (filled(value)) (items as Field.Input.Cell[]).push(value);
 					continue;
 				}
 
@@ -1300,7 +1307,8 @@ class FieldSchema<
 				let any = false;
 				for (const [key, cell] of Object.entries(item)) {
 					const value = cell.#read(data, `${at}.${key}`) as Field.Input.Cell;
-					if (filled(cell, value)) any = true;
+					// a hidden cell, such as a row's ID, is sent with an empty row too
+					if (cell.type !== "hidden" && filled(value)) any = true;
 					own(row, key, value);
 				}
 				if (any) (items as Record<string, Field.Input.Cell>[]).push(row);

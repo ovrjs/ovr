@@ -2049,6 +2049,14 @@ describe("a list", () => {
 			.describe("What goes in"),
 	});
 
+	test("a list of hidden values reads each one sent", async () => {
+		const ids = new Form({ ids: Field.list(Field.hidden()).optional() });
+		const result = formValid(
+			await ids.parse(new URLSearchParams("ids.0=first&ids.1=&ids.2=second")),
+		);
+		expect(result.data).toEqual({ ids: ["first", "second"] });
+	});
+
 	test("reads its items in order, an item may repeat, and an empty row is left out", async () => {
 		const data = new FormData();
 		data.set("dinners.2", a);

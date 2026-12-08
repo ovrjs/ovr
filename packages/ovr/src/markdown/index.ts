@@ -477,10 +477,11 @@ class Writer {
 		return this.#inline(children, true)
 			.split(/\r\n?|\n/)
 			.map((line) => {
-				line = line.trim();
-				return line.startsWith(Writer.#source)
-					? line.replaceAll(Writer.#source, "").trim()
-					: Writer.#lead(line.replaceAll(Writer.#source, ""));
+				const start = line.trimStart();
+				// a source line keeps its end, such as the two spaces of a line break
+				return start.startsWith(Writer.#source)
+					? start.replaceAll(Writer.#source, "")
+					: Writer.#lead(line.replaceAll(Writer.#source, "").trim());
 			})
 			.join("\n")
 			.trim();
@@ -1199,9 +1200,11 @@ class Writer {
 					out += "\n";
 					break;
 				case "!":
+					// at each line's first character, so a line of only spaces
+					// marks nothing, and an emphasis around it keeps its spaces outside
 					out += sources
 						? (child.children[0] as string).replace(
-								/^|\r\n?|\n/g,
+								/(?:^|\r\n?|\n)[^\S\r\n]*(?=\S)/g,
 								`$&${Writer.#source}`,
 							)
 						: child.children[0];
