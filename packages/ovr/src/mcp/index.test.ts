@@ -1421,7 +1421,7 @@ describe("Mcp", () => {
 		const received: unknown[] = [];
 		const answer = async (c: Context) => {
 			const result = await c.data();
-			if (!result || result.issues) return c.json(result?.issues, 422);
+			if (!result || result.issues) return c.json(result?.issues ?? null, 422);
 			received.push(result.data);
 			c.text("ok");
 		};

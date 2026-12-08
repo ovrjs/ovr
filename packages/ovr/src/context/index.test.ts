@@ -55,6 +55,25 @@ test("a component given as a value is typed with or without the context", async 
 	void (() => jsx(Scoped, {}));
 });
 
+test("c.json() takes only what JSON can write", () => {
+	void ((c: Middleware.Context, issues?: string[]) => {
+		c.json({ ok: true, skipped: undefined });
+		c.json(null);
+		c.json([1, "two"]);
+		c.json(issues ?? null, 422);
+		// @ts-expect-error JSON writes it as nothing, so the body would be empty
+		c.json(undefined);
+		// @ts-expect-error nor may it be
+		c.json(issues);
+		// @ts-expect-error a function, too
+		c.json(() => 1);
+		// @ts-expect-error a symbol, too
+		c.json(Symbol("x"));
+		// @ts-expect-error and JSON.stringify throws for a bigint
+		c.json(1n);
+	});
+});
+
 test("a component's context reads the request, and cannot answer it", () => {
 	void ((c: Context) => {
 		c.cookie.get("theme");

@@ -223,11 +223,16 @@ export class Context<
 	/**
 	 * Creates a JSON response.
 	 *
-	 * @template D Data, not a `bigint`, which JSON cannot represent
+	 * @template D Data, not one JSON cannot write: a `bigint`, which it
+	 * throws for, or `undefined`, a function, or a symbol, which it writes as
+	 * nothing
 	 * @param data passed into JSON.stringify to create the body
 	 * @param status [HTTP response status code](https://developer.mozilla.org/en-US/docs/Web/HTTP/Status)
 	 */
-	json<D>(data: D extends bigint ? never : D, status?: number) {
+	json<D>(
+		data: D extends bigint | undefined | void | symbol | Function ? never : D,
+		status?: number,
+	) {
 		this.#respond(JSON.stringify(data), status, Mime.type.json);
 	}
 
