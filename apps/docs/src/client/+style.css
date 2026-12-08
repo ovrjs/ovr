@@ -193,7 +193,7 @@
 		background-color: var(--muted-background);
 	}
 
-	/* the nav and contents are plain links, underlined in silver when pointed at or current */
+	/* the nav and contents are plain links, underlined when pointed at or current */
 	.nav-link {
 		@apply text-foreground font-sans no-underline;
 
@@ -202,10 +202,10 @@
 		}
 	}
 
-	/* links keep the text color, with silver beneath */
+	/* links keep the text color, with a thin underline in the same color */
 	a:not(.button) {
-		text-decoration-color: var(--silver);
-		text-decoration-thickness: 2px;
+		text-decoration-color: currentColor;
+		text-decoration-thickness: 1px;
 	}
 
 	/* selected text is set in ink on a light plate, in a dark panel too, where
