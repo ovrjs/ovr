@@ -23,7 +23,10 @@ export const page = o.Route.get("/")
 						<a href="/get-started" class="button h-11 px-5 text-base">
 							Get started
 						</a>
-						<a href="/demo" class="button h-11 px-5 text-base outline">
+						<a
+							href="/demo"
+							class="button border-secondary bg-background text-foreground hover:bg-muted h-11 border px-5 text-base"
+						>
 							Demo
 						</a>
 						<a
@@ -89,7 +92,7 @@ export const page = o.Route.get("/")
 				</section>
 
 				{/* the dark band again, so the page ends as it began */}
-				<section class="band band-end text-foreground relative isolate mt-28 mb-0 grid gap-x-12 gap-y-8 py-16 [color-scheme:dark] sm:py-20 lg:grid-cols-[auto_1fr] lg:items-end">
+				<section class="band band-end text-foreground relative isolate mt-28 mb-0 grid gap-x-12 gap-y-8 py-16 scheme-dark sm:py-20 lg:grid-cols-[auto_1fr] lg:items-end">
 					<div>
 						<h2 class="mt-0 mb-6">Build your first route</h2>
 						<a href="/get-started" class="button h-11 w-fit px-5 text-base">
@@ -123,7 +126,7 @@ export const page = o.Route.get("/")
 
 /** A command to copy, in the dark of the code blocks. */
 const Command = (props: { children: o.JSX.Element }) => (
-	<pre class="bg-base-900 text-base-100 my-0 max-w-full [scrollbar-width:none] overflow-x-auto rounded-md px-4 py-2.5 text-sm">
+	<pre class="bg-base-900 text-base-100 my-0 max-w-full scrollbar-none overflow-x-auto rounded-md px-4 py-2.5 text-sm">
 		{props.children}
 	</pre>
 );

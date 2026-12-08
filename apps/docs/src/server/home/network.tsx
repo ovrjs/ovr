@@ -14,8 +14,8 @@ export const Network = () => {
 	return (
 		<network-demo class="block" data-mode={mode}>
 			<figure class="my-0">
-				<div class="border-secondary bg-background [scrollbar-gutter:auto] overflow-hidden rounded-md border font-mono text-xs [--name:6.5rem] sm:[--name:9rem]">
-					<div class="bg-muted border-secondary text-muted-foreground flex [scrollbar-gutter:auto] gap-4 overflow-hidden border-b px-3 whitespace-nowrap">
+				<div class="border-secondary bg-background scrollbar-gutter-auto overflow-hidden rounded-md border font-mono text-xs [--name:6.5rem] sm:[--name:9rem]">
+					<div class="bg-muted border-secondary text-muted-foreground flex scrollbar-gutter-auto gap-4 overflow-hidden border-b px-3 whitespace-nowrap">
 						{["Elements", "Console", "Sources", "Network", "Performance"].map(
 							(tab) => (
 								<span
@@ -111,7 +111,7 @@ export const Network = () => {
 								</span>
 								<span>Timing</span>
 							</div>
-							<pre class="text-foreground my-0 [scrollbar-gutter:auto] rounded-none bg-transparent px-3 py-2 text-xs leading-4 [tab-size:2]">
+							<pre class="text-foreground my-0 scrollbar-gutter-auto rounded-none bg-transparent px-3 py-2 text-xs leading-4 tab-2">
 								<code>
 									{network.chunks.map((chunk, i) => (
 										<span

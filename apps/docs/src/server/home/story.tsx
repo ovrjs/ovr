@@ -152,7 +152,7 @@ const Code = (props: {
 }) => (
 	<pre
 		data-code={props["data-code"]}
-		class={`shiki my-0 text-sm [tab-size:2] ${props.class ?? "py-4 leading-5"}`}
+		class={`shiki my-0 text-sm tab-2 ${props.class ?? "py-4 leading-5"}`}
 	>
 		<code>
 			{o.Render.raw({
@@ -168,7 +168,7 @@ const Code = (props: {
 
 const Dark = (props: { children: o.JSX.Element; class?: string }) => (
 	<div
-		class={`bg-base-900 text-base-100 border-base-700 -mx-4 [scrollbar-gutter:auto] overflow-x-auto border font-mono sm:mx-0 sm:rounded-md ${props.class ?? ""}`}
+		class={`bg-base-900 text-base-100 border-base-700 -mx-4 scrollbar-gutter-auto overflow-x-auto border font-mono sm:mx-0 sm:rounded-md ${props.class ?? ""}`}
 	>
 		{props.children}
 	</div>
@@ -351,7 +351,7 @@ export const Story = async () => {
 							<Code
 								data-code
 								lines={[[1, lines.length]]}
-								class="py-3 leading-[1.125rem]"
+								class="py-3 leading-4.5"
 							/>
 						</Dark>
 					</div>

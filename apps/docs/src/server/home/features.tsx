@@ -20,7 +20,7 @@ const Cursor = () => (
 /** A small window, for a page in a browser. */
 const Window = (props: { class?: string; children: o.JSX.Element }) => (
 	<div
-		class={`border-secondary bg-background relative [scrollbar-gutter:auto] overflow-hidden rounded-sm border ${props.class ?? ""}`}
+		class={`border-secondary bg-background relative scrollbar-gutter-auto overflow-hidden rounded-sm border ${props.class ?? ""}`}
 	>
 		<div class="border-secondary flex gap-1 border-b px-2 py-1.5">
 			<span class="bg-foreground/20 size-1.5 rounded-full" />
@@ -103,7 +103,7 @@ const Streaming = () => {
 			<Window class="w-full max-w-56">
 				<span
 					data-progress
-					class="bg-silver absolute top-[1.375rem] left-0 h-0.5 w-full origin-left"
+					class="bg-silver absolute top-5.5 left-0 h-0.5 w-full origin-left"
 				/>
 				<div class="grid gap-2 p-3">
 					{chunk(0, "bg-foreground/70 h-2 w-16")}
@@ -188,7 +188,7 @@ export const Features = () => (
 				href={feature.href}
 				data-feature
 				data-no-prefetch={feature.noPrefetch}
-				class={`bg-background border-secondary hover:border-foreground/30 focus-visible:border-foreground/30 flex [scrollbar-gutter:auto] flex-col overflow-hidden rounded-md border no-underline transition-colors ${wide(feature) ? "sm:max-lg:col-span-2" : ""}`}
+				class={`bg-background border-secondary hover:border-foreground/30 focus-visible:border-foreground/30 flex scrollbar-gutter-auto flex-col overflow-hidden rounded-md border no-underline transition-colors ${wide(feature) ? "sm:max-lg:col-span-2" : ""}`}
 			>
 				{feature.Illustration && (
 					<div

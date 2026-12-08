@@ -4,9 +4,6 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-/* `outline` is uico's button variant, not Tailwind's outline utility */
-@source not inline("outline");
-
 /* Geist Serif, from Vercel's geist package, which needs Next.js to install, so it's kept here with its license */
 @font-face {
 	font-style: normal;

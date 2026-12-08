@@ -70,7 +70,7 @@ const Pane = (props: {
 	accept: string;
 	children: o.JSX.Element;
 }) => (
-	<figure class="bg-base-900 text-base-100 border-base-700 -mx-4 my-0 flex min-w-0 [scrollbar-gutter:auto] flex-col overflow-hidden border sm:mx-0 sm:rounded-md">
+	<figure class="bg-base-900 text-base-100 border-base-700 -mx-4 my-0 flex min-w-0 scrollbar-gutter-auto flex-col overflow-hidden border sm:mx-0 sm:rounded-md">
 		{/* the same route, asking for a different type */}
 		<figcaption class="border-base-800 text-base-400 flex justify-between gap-4 border-b px-4 py-2 font-mono text-xs leading-4">
 			<span>
@@ -81,7 +81,7 @@ const Pane = (props: {
 			<span>{props.who}</span>
 		</figcaption>
 		{/* on wide screens both panes fit beside the source, following the stream like a terminal */}
-		<pre class="my-0 [scrollbar-width:none] overflow-x-auto py-4 text-sm leading-5 [tab-size:2] lg:max-h-[30vh] lg:overflow-y-auto">
+		<pre class="my-0 scrollbar-none overflow-x-auto py-4 text-sm leading-5 tab-2 lg:max-h-[30vh] lg:overflow-y-auto">
 			<code>{props.children}</code>
 		</pre>
 	</figure>

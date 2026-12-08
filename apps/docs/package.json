@@ -26,9 +26,11 @@
 		"@electric-sql/pglite": "^0.5.10",
 		"@iconify-json/lucide": "^1.2.120",
 		"@iconify/tailwind4": "^1.2.3",
+		"@tailwindcss/language-server": "^0.16.0",
 		"@tailwindcss/vite": "^4.3.3",
 		"domco": "^5.1.0",
 		"tailwindcss": "^4.3.3",
+		"tailwint": "^1.1.16",
 		"vite": "^8.2.0",
 		"vite-imagetools": "^10.0.1"
 	}
