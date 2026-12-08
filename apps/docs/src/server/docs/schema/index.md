@@ -509,7 +509,7 @@ export const search = Route.get("/search")
 	});
 ```
 
-The page with issues answers 422, with the form, which shows them. A browser shows it like any page, and an [agent's tool call](/agents#errors) gets an error with the page, instead of results it could take as an answer.
+The page with issues answers 422, with the form, which shows them. A browser shows it like any page, and an [agent's tool call](/agents#errors) gets an error with the page, instead of results it could take as an answer. A GET route has no `c.reject()`, which answers a form sent with POST: calling it is a type error.
 
 ## Streaming
 

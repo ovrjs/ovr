@@ -1447,6 +1447,26 @@ describe("chained routes", () => {
 		});
 	});
 
+	test("only a route a form sends with POST can call c.reject()", () => {
+		const fields = { q: Field.text() };
+		Route.post("/save")
+			.fields(fields)
+			.use((c) => c.reject({ q: "Taken" }));
+		new Route("PUT", "/save").fields(fields).use((c) => c.reject());
+		Route.get("/find")
+			.fields(fields)
+			// @ts-expect-error a GET form answers its issues with a 422 and its page
+			.use((c) => c.reject({ q: "Too short" }));
+		// and the rest of its context is as it was
+		Route.get("/find/:id")
+			.fields(fields)
+			.use(async (c) => {
+				const result = await c.data();
+				c.params.id satisfies string;
+				if (result.issues) c.res.status = 422;
+			});
+	});
+
 	test("a redirect to a route written in Unicode sends a Location a client can read", async () => {
 		const page = Route.get("/東京").use((c) => c.text("ok"));
 		const app = new App().use(

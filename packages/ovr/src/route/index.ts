@@ -415,6 +415,34 @@ export namespace Route {
 	}
 
 	/**
+	 * Middleware of a route of a kind. A GET route's has no `c.reject()`,
+	 * which answers a form sent with POST.
+	 *
+	 * @template K Route kind
+	 * @template Params Parameters passed to middleware
+	 * @template Shape Form field shape
+	 */
+	export type Use<
+		K extends Route.Kind,
+		Params extends Route.ParamsBase,
+		Shape extends Field.Shape,
+	> = 0 extends 1 & K
+		? Middleware<Params, Shape>
+		: // only a GET route: `new Route()` is of any kind
+			[K] extends ["get"]
+			? (
+					context: Middleware.Context<Params, Shape> & {
+						/**
+						 * A GET form answers its issues with a 422 and its page, see
+						 * Schema. `c.reject()` answers a form sent with POST.
+						 */
+						readonly reject: never;
+					},
+					next: Middleware.Next,
+				) => any
+			: Middleware<Params, Shape>;
+
+	/**
 	 * A route after `use()`: its middleware is typed by the params and fields
 	 * set before it, so they cannot change, and calling `params()` or
 	 * `fields()` is a type error.
@@ -926,10 +954,10 @@ export class Route<
 	 * @returns The route
 	 */
 	use(
-		...middleware: Middleware<Params, Shape>[]
+		...middleware: Route.Use<Kind, Params, Shape>[]
 	): Route.Used<Route.Of<Kind, Pattern, Params, Shape>> {
 		this.#configure("use");
-		this.#stack.push(...middleware);
+		this.#stack.push(...(middleware as Middleware<Params, Shape>[]));
 		// a named type, not `this`, so an app's own routes can be named in
 		// its declarations
 		return this as any;

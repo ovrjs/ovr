@@ -279,6 +279,7 @@ describe("Mcp", () => {
 				.use((c) => c.reject()),
 			Route.get("/find")
 				.fields({ q: Field.search() })
+				// @ts-expect-error a GET route's types have no c.reject()
 				.use((c) => c.reject({ q: "Too short" })),
 		);
 		const body = new FormData();
