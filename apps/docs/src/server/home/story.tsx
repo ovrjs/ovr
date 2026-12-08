@@ -13,11 +13,21 @@ const lines = source.html
 		),
 	);
 
+/** The source's lines as text, for the stream to find what it sent. */
+const text = lines.map((line) =>
+	line
+		.replace(/<[^>]+>/g, "")
+		.replace(/&#x([\da-f]+);/gi, (_, code) =>
+			String.fromCodePoint(parseInt(code, 16)),
+		)
+		.replace(
+			/&(lt|gt|quot|amp);/g,
+			(_, name: string) => ({ lt: "<", gt: ">", quot: '"', amp: "&" })[name]!,
+		),
+);
+
 /** The source line that waits for the todos. */
-const waits =
-	lines.findIndex((line) =>
-		line.replace(/<[^>]+>/g, "").includes("await db.todos()"),
-	) + 1;
+const waits = text.findIndex((line) => line.includes("await db.todos()")) + 1;
 
 /**
  * Run the todo routes from the source in an app of their own, so the story
@@ -364,7 +374,7 @@ export const Story = async () => {
 						snippet={[[1, 30]]}
 						caption="person and agent · GET /todos"
 						title="One route, two requests"
-						figure={<Stream html={html} md={md} await={waits} />}
+						figure={<Stream html={html} md={md} source={text} await={waits} />}
 					>
 						<p>
 							The list route is written once and streams both ways: HTML for a

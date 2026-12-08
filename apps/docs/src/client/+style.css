@@ -279,6 +279,24 @@
 		@apply bg-base-700 -mx-4 inline-block w-[calc(100%+2rem)] px-4;
 	}
 
+	/* played as you scroll: it stays on screen while the track beside it scrolls */
+	stream-demo:defined {
+		@apply sticky top-6;
+
+		pre {
+			@apply max-h-[30vh] overflow-y-auto;
+		}
+	}
+
+	.stream-track:has(> stream-demo:defined)::after {
+		content: "";
+		@apply block h-[160vh];
+	}
+
+	.line[data-streamed]:not([data-waiting]) {
+		@apply bg-base-800 -mx-4 inline-block w-[calc(100%+2rem)] px-4;
+	}
+
 	stream-demo {
 		pre[data-above] {
 			mask-image: linear-gradient(to bottom, transparent, black 3rem);
@@ -436,7 +454,8 @@
 			transition: opacity 0.3s ease-out;
 		}
 
-		&[data-ready] [data-code] [data-line]:not([data-lit]) {
+		&[data-ready] [data-code] [data-line]:not([data-lit]),
+		&[data-stream] [data-code] [data-line]:not([data-streamed]) {
 			opacity: 0.3;
 		}
 
