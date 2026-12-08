@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.110
+
+### Patch Changes
+
+- f172dc2: `c.reject()` in a `Route.get` route's middleware is a type error. It answers a form sent with POST; a GET form answers its issues with a 422 and its page.
+
 ## 7.0.0-next.109
 
 ### Patch Changes

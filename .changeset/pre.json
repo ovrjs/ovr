@@ -30,6 +30,7 @@
     "passkey-algorithm",
     "performance-review",
     "regressions",
+    "reject-get-type",
     "reject-sync",
     "result-back",
     "review-fixes",
