@@ -348,11 +348,10 @@ export const Story = async () => {
 					<div class="sticky top-6">
 						<p class="caption mt-0 mb-2">todos.tsx</p>
 						<Dark>
-							{/* tighter lines, capped and shorter than the window so there's room below */}
 							<Code
 								data-code
 								lines={[[1, lines.length]]}
-								class="max-h-[min(40rem,calc(100vh-10rem))] [scrollbar-width:none] overflow-y-auto py-3 leading-[1.125rem]"
+								class="py-3 leading-[1.125rem]"
 							/>
 						</Dark>
 					</div>
