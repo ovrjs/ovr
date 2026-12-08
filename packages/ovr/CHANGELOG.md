@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.0-next.112
+
+### Patch Changes
+
+- b10cf24: `c.json()` with a value JSON writes as nothing, such as `undefined`, a function, or a symbol, is a type error, as a `bigint` already is. It sent an empty body as JSON.
+
 ## 7.0.0-next.111
 
 ### Patch Changes
