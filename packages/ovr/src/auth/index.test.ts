@@ -287,8 +287,14 @@ const inspect = {
 	record: async (id: string) =>
 		(await storage.credentials.get(id)) ?? undefined,
 	/** The stored session, as `c.session()` returns it */
-	session: async (id: string) =>
-		(await rows(db.auth_sessions)).find((session) => session.id === id),
+	session: async (id: string) => {
+		const row = (await rows(db.auth_sessions)).find(
+			(session) => session.id === id,
+		);
+		if (!row) return;
+		const { passkey: _, ...session } = row;
+		return session;
+	},
 	challenge: async (id: string) =>
 		(await rows(db.auth_challenges)).find((challenge) => challenge.id === id),
 	/** Change a stored challenge, as another instance or an attacker could. */
@@ -854,6 +860,7 @@ describe("revocable sessions", () => {
 				...session,
 				id: session.user,
 				started: Date.now(),
+				passkey: true,
 			});
 		const response = await state.app.fetch(origin + "/session", {
 			headers: { cookie: login.headers.getSetCookie().at(-1)!.split(";")[0]! },
@@ -2865,7 +2872,12 @@ describe("migration SQL", () => {
 	});
 
 	test("Auth's tables bring their migrations, applied before the app's", async () => {
-		expect(applied).toEqual(["auth:1", "rate_limits:1", "0001_users"]);
+		expect(applied).toEqual([
+			"auth:1",
+			"auth:2",
+			"rate_limits:1",
+			"0001_users",
+		]);
 		// applied, so nothing runs again
 		expect(await db.migrate([own])).toEqual([]);
 	});
@@ -3074,6 +3086,7 @@ describe("Postgres storage", () => {
 			user: "u",
 			expiration: now + 1,
 			started: now,
+			passkey: true,
 		});
 		await storage.challenges.set("old", {
 			...challenge("a"),
@@ -3086,6 +3099,7 @@ describe("Postgres storage", () => {
 			user: "u",
 			expiration: now + Time.hour,
 			started: now,
+			passkey: true,
 		});
 		expect((await rows(db.auth_sessions)).map((session) => session.id)).toEqual(
 			["new"],
@@ -3186,7 +3200,10 @@ describe("agents", () => {
 					INSERT INTO ${db.users} (id, email) VALUES (${user}, 'user@example.com')
 					ON CONFLICT (id) DO NOTHING
 				`;
-				await auth.login(c, user);
+				// as an app signs in an app directory's reviewer, with no passkey
+				await auth.login(c, user, {
+					passkey: !c.url.searchParams.has("reviewer"),
+				});
 				return c.text("signed in");
 			}),
 			Route.get("/connect").use(async (c) => {
@@ -4300,6 +4317,43 @@ describe("agents", () => {
 		const redirect = await browser("/oauth/authorize?" + query);
 		return (await browser(redirect.headers.get("location")!)).text();
 	}
+
+	test("a session signed in with passkey: false allows an agent without one, for an account with none", async () => {
+		const { browser } = agents();
+		await browser("/sign-in?reviewer");
+		const allow = (html: string) =>
+			browser("/oauth/approve", {
+				method: "POST",
+				headers: { origin },
+				body: form({ request: attribute(html, 'name="request" value') }),
+			});
+
+		const html = await consentPage(browser, agent);
+		// a plain form, without the passkey prompt
+		expect(html).not.toContain("data-bootstrap");
+		expect(html).toContain("<button>Allow</button>");
+		const approved = await allow(html);
+		expect(approved.status).toBe(303);
+		expect(
+			new URL(approved.headers.get("location")!).searchParams.get("code"),
+		).toBeTruthy();
+
+		// an account with a passkey needs it, in that session too
+		await enroll(user);
+		const kept = await consentPage(browser, agent);
+		expect(kept).toContain("data-bootstrap");
+		expect((await allow(kept)).status).toBe(400);
+
+		// and a session signed in otherwise needs one, whatever the account
+		await db.sql`DELETE FROM ${db.auth_credentials}`;
+		await browser("/sign-in");
+		const signed = await consentPage(browser, agent);
+		expect(signed).toContain("data-bootstrap");
+		expect((await allow(signed)).status).toBe(400);
+		expect(
+			await db.sql`SELECT * FROM ${db.auth_tokens} WHERE kind = 'code'`,
+		).toHaveLength(1);
+	});
 
 	test("the approval prompt accepts the fields sent by the consent form", async () => {
 		const { browser } = agents();

@@ -245,7 +245,7 @@ export namespace Auth {
 		};
 		/** Host the user returns to after deciding, the agent's own */
 		readonly returns: string;
-		/** Form with Allow, confirmed with the user's passkey, and Deny buttons; custom `children` deny with `formaction="/oauth/deny"` */
+		/** Form with Allow, confirmed with the user's passkey, and Deny buttons; custom `children` deny with `formaction="/oauth/deny"`. Allow needs no passkey for a session `auth.login` started with `passkey: false`, of an account with none */
 		readonly Form: (props: JSX.IntrinsicElements["form"]) => JSX.Element;
 	}
 
@@ -491,12 +491,16 @@ export class Auth<
 	 *
 	 * @param c Request context
 	 * @param user ID of the user, not blank and at most 1024 UTF-8 bytes
+	 * @param options `passkey: false` lets the session allow an agent on the
+	 * consent page without a passkey, for an account that has none, such as
+	 * an app directory's reviewer's
 	 */
 	readonly login = (
 		c: Pick<Auth.Context, "url" | "cookie" | "res">,
 		user: string,
+		options?: { readonly passkey?: boolean },
 	) => {
-		return this.#state(c).login(user);
+		return this.#state(c).login(user, options?.passkey);
 	};
 
 	/**

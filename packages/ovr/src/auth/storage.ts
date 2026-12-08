@@ -43,6 +43,8 @@ export namespace Storage {
 	export interface Session extends Auth.Session {
 		/** Sign-in time in milliseconds. */
 		readonly started: number;
+		/** `false` when its user allows an agent without a passkey, see `auth.login` */
+		readonly passkey: boolean;
 	}
 
 	/** Revocable sessions shared by all instances. */
@@ -118,6 +120,7 @@ export class Storage {
 		user: Schema.string(),
 		expiration: Schema.number().int(),
 		started: Schema.number().int(),
+		passkey: Schema.boolean(),
 	});
 
 	/** Outstanding WebAuthn ceremonies. */
@@ -219,6 +222,10 @@ CREATE TABLE auth_links (
 );
 CREATE INDEX auth_links_user ON auth_links ("user");
 CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
+		},
+		{
+			id: "auth:2",
+			sql: `ALTER TABLE auth_sessions ADD COLUMN passkey boolean NOT NULL DEFAULT true;`,
 		},
 	] as const;
 

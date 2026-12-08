@@ -36,6 +36,9 @@ export class State {
 	/** The session, read once for the request */
 	#session: Promise<Auth.Session | null> | undefined;
 
+	/** Whether the session's user allows an agent with a passkey, once read */
+	#passkey: boolean | undefined;
+
 	/** Normalized authentication configuration. */
 	readonly options;
 
@@ -153,8 +156,10 @@ export class State {
 			session?.id === id &&
 			session.expiration > now &&
 			session.started + this.options.lifetime > now
-		)
+		) {
+			this.#passkey = session.passkey;
 			return this.#renew(session, now);
+		}
 		this.#clear();
 		return null;
 	}
@@ -189,6 +194,15 @@ export class State {
 	/** Read a non-expired, non-revoked session, renewing it while it is used. */
 	session() {
 		return (this.#session ??= this.#read());
+	}
+
+	/**
+	 * @returns `true` when `auth.login` started the session with
+	 * `passkey: false`, so its user allows an agent without one
+	 */
+	async passkeyless() {
+		await this.session();
+		return this.#passkey === false;
 	}
 
 	/**
@@ -258,8 +272,9 @@ export class State {
 	 * Replace the current session and issue a new signed, secure cookie.
 	 *
 	 * @param user ID of the user who signed in
+	 * @param passkey `false` lets the user allow an agent without a passkey
 	 */
-	async login(user: string) {
+	async login(user: string, passkey = true) {
 		this.#origin();
 		if (!user.trim() || Codec.encode(user).length > 1024)
 			throw new TypeError("Auth user ID must contain 1 to 1024 UTF-8 bytes");
@@ -272,7 +287,8 @@ export class State {
 			expiration: now + this.options.idle,
 			started: now,
 		};
-		await this.options.sessions.set(session.id, session);
+		await this.options.sessions.set(session.id, { ...session, passkey });
+		this.#passkey = passkey;
 		this.#set(
 			State.#cookie,
 			await Token.seal(this.options.secret, "session", session.id),
@@ -290,5 +306,6 @@ export class State {
 		if (session) await this.options.sessions.delete(session.id);
 		this.#clear();
 		this.#session = Promise.resolve(null);
+		this.#passkey = undefined;
 	}
 }

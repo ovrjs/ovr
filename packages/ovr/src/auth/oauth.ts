@@ -4,7 +4,7 @@ import { Field } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
 import { Limiter, network } from "../limiter/index.js";
 import type { Middleware } from "../middleware/index.js";
-import { Route } from "../route/index.js";
+import { Route, element } from "../route/index.js";
 import { Codec, Header, Time, noStore } from "../util/index.js";
 import type { Auth } from "./index.js";
 import { Issue } from "./issue.js";
@@ -366,6 +366,16 @@ export function oauth(
 
 	/**
 	 * @param c Request context
+	 * @param user The user asked
+	 * @returns `true` when they allow an agent without a passkey: in a session
+	 * `auth.login` started with `passkey: false`, for an account with none
+	 */
+	const passkeyless = async (c: State.Context, user: string) =>
+		(await state(c).passkeyless()) &&
+		!(await storage.credentials.list(user)).length;
+
+	/**
+	 * @param c Request context
 	 * @param request Sealed authorization request
 	 * @returns The request, or `undefined` after responding when it expired or another user decides
 	 */
@@ -429,10 +439,16 @@ export function oauth(
 
 	/**
 	 * Allows the agent. The user confirms with their passkey, so a script or
-	 * agent driving a signed-in browser cannot allow it for them.
+	 * agent driving a signed-in browser cannot allow it for them, unless
+	 * `auth.login` started the session with `passkey: false`.
 	 */
 	const approve = Route.post(paths.approve)
-		.fields({ request: Field.hidden(), ...Passkey.shape })
+		.fields({
+			request: Field.hidden(),
+			// empty without a passkey
+			credential: Passkey.shape.credential.optional(),
+			ceremony: Passkey.shape.ceremony.optional(),
+		})
 		.use(same, async (c) => {
 			const failed = () =>
 				c.text("Your passkey could not be verified. Try again.", 400);
@@ -442,21 +458,26 @@ export function oauth(
 			const pending = await asked(c, result.data.request);
 			if (!pending) return;
 
-			let credential;
-			try {
-				// a passkey confirms the request it was asked for, not another
-				credential = await new Passkey(c, state(c)).login(
-					storage.credentials,
-					await Passkey.fields({ request: result.data.request }),
-					// the prompt offered only this user's passkeys
-					pending.user,
-				);
-			} catch (error) {
-				if (!unverified(error)) throw error;
-				return failed();
+			if (await passkeyless(c, pending.user)) {
+				// as many as the passkey prompts this replaces
+				if (!(await authorizing(c, "approve"))) return;
+			} else {
+				let credential;
+				try {
+					// a passkey confirms the request it was asked for, not another
+					credential = await new Passkey(c, state(c)).login(
+						storage.credentials,
+						await Passkey.fields({ request: result.data.request }),
+						// the prompt offered only this user's passkeys
+						pending.user,
+					);
+				} catch (error) {
+					if (!unverified(error)) throw error;
+					return failed();
+				}
+				// the passkey of the user who was asked
+				if (credential.user !== pending.user) return c.text("Forbidden", 403);
 			}
-			// the passkey of the user who was asked
-			if (credential.user !== pending.user) return c.text("Forbidden", 403);
 
 			const code = Token.random();
 			await storage.tokens.set(code, {
@@ -702,11 +723,14 @@ export function oauth(
 			const request = c.url.searchParams.get("request");
 			const pending = await read(c, request);
 			if (!pending) return null;
-			// the page's passkey prompt is for this request only
-			const Form = new Passkey(c, state(c)).form(approve, "login", {
-				endpoint: prompt.url(),
-				fields: await Passkey.fields({ request }),
-			});
+			const Form = (await passkeyless(c, pending.user))
+				? (props: Parameters<Auth.Consent["Form"]>[0]) =>
+						Route[element](approve, props)
+				: // the page's passkey prompt is for this request only
+					new Passkey(c, state(c)).form(approve, "login", {
+						endpoint: prompt.url(),
+						fields: await Passkey.fields({ request }),
+					});
 
 			return {
 				client: { id: pending.client, name: pending.name },

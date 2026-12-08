@@ -374,13 +374,13 @@ await database.sql`
 `;
 ```
 
-`auth.login(c, user)` is available for other flows where your application has already authenticated the user; passkey handlers call it automatically.
+`auth.login(c, user)` is available for other flows where your application has already authenticated the user; passkey handlers call it automatically. With `passkey: false`, the session allows an agent without a passkey, for an [app directory's reviewer](#app-directory-review).
 
 Prepare forms with `auth.forms(c)`, and make any redirect, in the handler before returning JSX. A component runs once the response has begun, which is too late to set a cookie or redirect, so its `Context` has no way to: `auth.forms(c)` there is a type error. Reading `c.session()` in a component is fine.
 
 ## Storage
 
-`Auth.tables` are the tables Auth stores its data in. List them in your `Database`, and Auth's migrations come with them: [`database.migrate()`](/database#migrate) applies them, as `auth:1` and `rate_limits:1`, before your own, so your migrations can add foreign keys to them. [`database.check()`](/database#check) checks them with your tables. `new Auth()` is a type error when they or the users table are missing from its database.
+`Auth.tables` are the tables Auth stores its data in. List them in your `Database`, and Auth's migrations come with them: [`database.migrate()`](/database#migrate) applies them, as `auth:1`, `auth:2`, and `rate_limits:1`, before your own, so your migrations can add foreign keys to them. [`database.check()`](/database#check) checks them with your tables. `new Auth()` is a type error when they or the users table are missing from its database.
 
 Auth doesn't add its tables to the database itself, because a migration script may never create Auth, and its tables still need to be migrated.
 
@@ -390,7 +390,7 @@ const database = new Database(pool, [users, posts, ...Auth.tables]);
 await database.migrate(files); // Auth's migrations, then your migrations/*.sql
 ```
 
-A version's SQL never changes, so its checksum stays valid. Changes ship as a new version, such as `auth:2`, which the next `database.migrate()` applies.
+A version's SQL never changes, so its checksum stays valid. Changes ship as a new version, such as `auth:3`, which the next `database.migrate()` applies.
 
 | Table              | Contents                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- |
@@ -497,7 +497,7 @@ const connect = Route.get("/connect").use(
 app.use(new Mcp({ auth }), connect);
 ```
 
-`request.Form` renders Allow and Deny buttons. Allow asks for the user's passkey, offering only theirs in the browser's picker, so a script or agent driving a signed-in browser cannot approve an agent for them, and the passkey must belong to the user who was asked. Deny needs no passkey. Pass your own buttons as `children`: the form's submit button allows, and a deny button submits to `/oauth/deny` with `formaction="/oauth/deny"`. The client name is chosen by the agent and not verified. `request.client.id` is the address of its metadata document, so its origin is who publishes the agent: show it, with `request.returns`, the host the user goes back to, and what the agent can do. `auth.consent(c)` also sets headers that stop other sites from framing the page.
+`request.Form` renders Allow and Deny buttons. Allow asks for the user's passkey, offering only theirs in the browser's picker, so a script or agent driving a signed-in browser cannot approve an agent for them, and the passkey must belong to the user who was asked, except for an [app directory's reviewer](#app-directory-review). Deny needs no passkey. Pass your own buttons as `children`: the form's submit button allows, and a deny button submits to `/oauth/deny` with `formaction="/oauth/deny"`. The client name is chosen by the agent and not verified. `request.client.id` is the address of its metadata document, so its origin is who publishes the agent: show it, with `request.returns`, the host the user goes back to, and what the agent can do. `auth.consent(c)` also sets headers that stop other sites from framing the page.
 
 Auth then serves an OAuth 2.1 authorization server. Apps without an MCP endpoint given `auth` have none of these endpoints.
 
@@ -574,6 +574,16 @@ An agent is listed once it has taken its tokens, and once however often it refre
 Once it resolves, that agent's codes and tokens no longer work, including ones a refresh was issuing at the same moment, and connecting again needs the user's consent. Disconnect through Auth, not by deleting rows from `auth_tokens` yourself: a delete can miss tokens a refresh commits while it runs. `auth.disconnect` acts for the signed-in user.
 
 Logging out does not disconnect agents. Token requests are limited to 60 per minute per client IP.
+
+### App directory review
+
+An app directory, such as ChatGPT's, reviews an app by connecting to it with a sample account, which its reviewers sign in to without a passkey. Sign them in yourself, then call `auth.login` with `passkey: false`, and Allow on the consent page approves without one:
+
+```ts
+await auth.login(c, reviewer, { passkey: false });
+```
+
+Only that session allows without a passkey, and only while the account has none: once it has a passkey, Allow asks for it. A script or agent driving that session's browser can approve an agent for the account, so keep it a sample account, with no real data and no way to reach real users, and [limit](/middleware#rate-limiting) the sign-in you make for it.
 
 ## Deployment
 
