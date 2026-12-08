@@ -462,13 +462,26 @@ class Writer {
 	}
 
 	/**
+	 * Marks where a line of Markdown source starts in a paragraph, which is
+	 * written as it is: a character that text does not hold, as no HTML
+	 * parser keeps it
+	 */
+	static readonly #source = "\u0000";
+
+	/**
 	 * @param children Inline nodes
-	 * @returns Paragraph with line start characters escaped
+	 * @returns Paragraph with line start characters escaped, except in a
+	 * line of Markdown source
 	 */
 	#paragraph(children: (Node | string)[]) {
-		return this.#inline(children)
+		return this.#inline(children, true)
 			.split(/\r\n?|\n/)
-			.map((line) => Writer.#lead(line.trim()))
+			.map((line) => {
+				line = line.trim();
+				return line.startsWith(Writer.#source)
+					? line.replaceAll(Writer.#source, "").trim()
+					: Writer.#lead(line.replaceAll(Writer.#source, ""));
+			})
 			.join("\n")
 			.trim();
 	}
@@ -1162,25 +1175,36 @@ class Writer {
 
 	/**
 	 * @param children Inline nodes
+	 * @param sources Mark where each line of Markdown source starts, for a paragraph
 	 * @returns Inline Markdown with whitespace collapsed
 	 */
-	#inline(children: (Node | string)[]): string {
+	#inline(children: (Node | string)[], sources = false): string {
 		let out = "";
 
 		for (const child of children) {
 			if (typeof child === "string") {
-				out += Writer.#escape(Writer.#collapse(child));
+				out += Writer.#escape(
+					Writer.#collapse(
+						// as an HTML parser does, so text never reads as source
+						sources ? child.replaceAll(Writer.#source, "\uFFFD") : child,
+					),
+				);
 				continue;
 			}
 
-			const inner = () => this.#inline(child.children);
+			const inner = () => this.#inline(child.children, sources);
 
 			switch (child.tag) {
 				case "br":
 					out += "\n";
 					break;
 				case "!":
-					out += child.children[0];
+					out += sources
+						? (child.children[0] as string).replace(
+								/^|\r\n?|\n/g,
+								`$&${Writer.#source}`,
+							)
+						: child.children[0];
 					break;
 				case "strong":
 				case "b":

@@ -363,7 +363,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		// a row's hidden value, such as its ID, is the server's to give: one
 		// sent back is shown only when the page gives it, in a row of its own,
 		// which may be in another place, as a person can move or remove rows.
-		// Otherwise the row takes the page's value in its place, or none
+		// Otherwise it has none, such as a row the person added, and never
+		// another row's, which would make two rows one
 		for (const name of this.#lists) {
 			const kept = state?.values?.[name];
 			if (!Array.isArray(kept)) continue;
@@ -377,29 +378,26 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				key ? (row as Record<string, unknown> | undefined)?.[key] : row;
 			/**
 			 * @param row Kept row
-			 * @param place Its place
 			 * @param key The hidden cell, `""` for a list of hidden values
-			 * @returns The value to show
+			 * @returns The value to show, if the page gives it
 			 */
-			const hidden = (row: unknown, place: number, key: string) => {
+			const hidden = (row: unknown, key: string) => {
 				const sent = cell(row, key);
 				let values = gives.get(key);
 				if (!values)
 					gives.set(key, (values = new Set(rows.map((row) => cell(row, key)))));
-				return sent !== undefined && values.has(sent)
-					? sent
-					: cell(rows[place], key);
+				if (sent !== undefined && values.has(sent)) return sent;
 			};
 
-			over[name] = kept.map((row, place) => {
+			over[name] = kept.map((row) => {
 				if (field(item))
-					return item.type === "hidden" ? (hidden(row, place, "") ?? "") : row;
+					return item.type === "hidden" ? (hidden(row, "") ?? "") : row;
 				if (!row || typeof row !== "object") return row;
 
 				const cells = { ...row } as Record<string, Field.Value.Cell>;
 				for (const key of Object.keys(item)) {
 					if (item[key]!.type !== "hidden") continue;
-					const value = hidden(row, place, key);
+					const value = hidden(row, key);
 					if (value === undefined) delete cells[key];
 					else own(cells, key, value);
 				}

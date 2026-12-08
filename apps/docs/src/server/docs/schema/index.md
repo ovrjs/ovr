@@ -460,7 +460,7 @@ return c.redirect(result.back ?? list.url(), 303);
 
 It is kept in a cookie, compressed, for an hour. Only the app's own host can set the cookie, no script can read it, and the address names it with a short ID, such as `?_form=3f9a2c1e`. So nothing a person typed is in an address, a history, or a log, and the page opened without the ID starts over. A file and a password are never kept.
 
-A cookie holds about 4 KB, which is a long form once it is compressed: a recipe of 100 ingredients, its steps, and its notes. When there is more, values are left out, from the form's last field back, until it fits. The issues are kept, so the person sees what was wrong, but not what they typed in the fields left out. A list shows no more rows than its `max()`, and a row's hidden value, such as its ID, is the page's to give: a row keeps the one it was sent with when the page gives it too, so rows a person moved or removed keep their own.
+A cookie holds about 4 KB, which is a long form once it is compressed: a recipe of 100 ingredients, its steps, and its notes. When there is more, values are left out, from the form's last field back, until it fits. The issues are kept, so the person sees what was wrong, but not what they typed in the fields left out. A list shows no more rows than its `max()`, and a row's hidden value, such as its ID, is the page's to give: a row keeps the one it was sent with when the page gives it too, so rows a person moved or removed keep their own, and otherwise has none, such as a row the person added.
 
 The form shows a refusal itself. For the page around it, `route.issues(c)` says whether a submission was refused, such as to open the `<details>` the form is in:
 

@@ -347,7 +347,7 @@ describe("fetch", () => {
 		expect(edit.pattern).toBe("/recipes/:id/edit");
 	});
 
-	test("a refused list keeps each row's hidden value when the page gives it", async () => {
+	test("a refused list keeps each row's hidden value when the page gives it, and no other", async () => {
 		const save = Route.post("/save")
 			.fields({ rows: Field.list({ id: Field.hidden(), name: Field.text() }) })
 			.use((c) => c.reject({ rows: "Please revise" }));
@@ -381,11 +381,20 @@ describe("fetch", () => {
 		expect(moved).toContain('name="rows.0.id" value="bob"');
 		expect(moved).toContain('name="rows.1.id" value="alice"');
 
-		// an ID the page does not give is the page's in its place
+		// a row added, and moved to the top, has none, never another row's
+		const added = await refused([
+			{ id: "", name: "Carol" },
+			{ id: "alice", name: "Alice" },
+		]);
+		expect(added).toContain('value="Carol"');
+		expect(added.match(/value="alice"/g)).toHaveLength(1);
+		expect(added).toContain('name="rows.1.id" value="alice"');
+
+		// nor does one with an ID the page does not give
 		const forged = await refused([{ id: "mallory", name: "Edited" }]);
 		expect(forged).not.toContain("mallory");
 		expect(forged).toContain('value="Edited"');
-		expect(forged).toContain('name="rows.0.id" value="alice"');
+		expect(forged).not.toContain('value="alice"');
 	});
 
 	test("a route's parameters and search are its URL's", async () => {

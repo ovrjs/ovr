@@ -81,6 +81,25 @@ describe("Markdown", () => {
 		).toBe("[Guide](https://docs.example/guide)\n");
 	});
 
+	test("Markdown source of one line is written as it is, and text is not", async () => {
+		expect(
+			await md([
+				Render.raw({ markup: "", markdown: "\n\n## Books\n\n" }),
+				h("p", null, "Soups"),
+			]),
+		).toBe("## Books\n\nSoups\n");
+		expect(
+			await md(
+				h("p", null, "Read ", Render.raw({ markdown: "## not a heading" })),
+			),
+		).toBe("Read ## not a heading\n");
+		// text cannot pass as source to start a line of its own
+		expect(await md(h("p", null, "\u0000## Draft"))).toBe("\uFFFD## Draft\n");
+		expect(await md(h("p", null, "a", h("br"), "\u0000# b"))).not.toMatch(
+			/^# b/m,
+		);
+	});
+
 	test("a heading marker of any length cannot start a line", async () => {
 		expect(await md(h("p", null, "## Draft"))).toBe("\\## Draft\n");
 		expect(await md(h("p", null, "###### Draft"))).toBe("\\###### Draft\n");
