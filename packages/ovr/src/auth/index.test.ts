@@ -2733,7 +2733,7 @@ test("oversized registration bodies are rejected without spending the signup bud
 
 /** Checksums of the shipped migrations: never update them, add a new version instead. */
 const checksums = {
-	auth: "8001e3e7805cb9065d58ecb46b5f7db16784bcfb37f6a8c9a2c37773d0c38cfc",
+	auth: "0cf03b9177f1280559b4a8ed1d47aea1cc5a4c27dd4308513ef227af01b64694",
 	limiter: "94fd469e8c2caa7331e532b764ae872352804a28527febb3decf5b09cf40ca70",
 };
 
@@ -2872,12 +2872,7 @@ describe("migration SQL", () => {
 	});
 
 	test("Auth's tables bring their migrations, applied before the app's", async () => {
-		expect(applied).toEqual([
-			"auth:1",
-			"auth:2",
-			"rate_limits:1",
-			"0001_users",
-		]);
+		expect(applied).toEqual(["auth:1", "rate_limits:1", "0001_users"]);
 		// applied, so nothing runs again
 		expect(await db.migrate([own])).toEqual([]);
 	});

@@ -380,7 +380,7 @@ Prepare forms with `auth.forms(c)`, and make any redirect, in the handler before
 
 ## Storage
 
-`Auth.tables` are the tables Auth stores its data in. List them in your `Database`, and Auth's migrations come with them: [`database.migrate()`](/database#migrate) applies them, as `auth:1`, `auth:2`, and `rate_limits:1`, before your own, so your migrations can add foreign keys to them. [`database.check()`](/database#check) checks them with your tables. `new Auth()` is a type error when they or the users table are missing from its database.
+`Auth.tables` are the tables Auth stores its data in. List them in your `Database`, and Auth's migrations come with them: [`database.migrate()`](/database#migrate) applies them, as `auth:1` and `rate_limits:1`, before your own, so your migrations can add foreign keys to them. [`database.check()`](/database#check) checks them with your tables. `new Auth()` is a type error when they or the users table are missing from its database.
 
 Auth doesn't add its tables to the database itself, because a migration script may never create Auth, and its tables still need to be migrated.
 
@@ -390,7 +390,7 @@ const database = new Database(pool, [users, posts, ...Auth.tables]);
 await database.migrate(files); // Auth's migrations, then your migrations/*.sql
 ```
 
-A version's SQL never changes, so its checksum stays valid. Changes ship as a new version, such as `auth:3`, which the next `database.migrate()` applies.
+A version's SQL never changes, so its checksum stays valid. Changes ship as a new version, such as `auth:2`, which the next `database.migrate()` applies.
 
 | Table              | Contents                                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- |

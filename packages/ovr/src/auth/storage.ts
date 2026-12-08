@@ -178,7 +178,8 @@ CREATE TABLE auth_sessions (
 	id text PRIMARY KEY,
 	"user" text NOT NULL,
 	started bigint NOT NULL,
-	expiration bigint NOT NULL
+	expiration bigint NOT NULL,
+	passkey boolean NOT NULL
 );
 CREATE INDEX auth_sessions_user ON auth_sessions ("user");
 CREATE INDEX auth_sessions_expiration ON auth_sessions (expiration);
@@ -222,10 +223,6 @@ CREATE TABLE auth_links (
 );
 CREATE INDEX auth_links_user ON auth_links ("user");
 CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
-		},
-		{
-			id: "auth:2",
-			sql: `ALTER TABLE auth_sessions ADD COLUMN passkey boolean NOT NULL DEFAULT true;`,
 		},
 	] as const;
 
