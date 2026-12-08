@@ -1,6 +1,7 @@
 import * as source from "@/server/home/story.md";
 import { type Chunk, Stream } from "@/server/home/stream";
 import * as o from "ovr";
+import { Tester } from "ovr/test";
 
 /** Lines of the highlighted source, numbered from 1 for the steps to point at. */
 const lines = source.html
@@ -141,12 +142,16 @@ const outputs = (async () => {
 		params: { name: "post_todos_id_done", arguments: { id: "1" } },
 	};
 
+	// the page as an agent connected over MCP reads it, each form named by its tool
+	const read = await new Tester({ app }).call(list, {});
+
 	return {
 		html,
 		md,
-		markdown: md
-			.map((chunk) => chunk.value)
+		markdown: read.content
+			.map((content) => (content.type === "text" ? content.text : ""))
 			.join("")
+			.trim()
 			.split("\n"),
 		call: JSON.stringify(call, null, 2),
 	};
@@ -259,10 +264,12 @@ const Agent = (props: { markdown: string[]; call: string }) => (
 		<Dark>
 			<pre class="my-0 py-4 text-sm leading-5 whitespace-pre-wrap">
 				{props.markdown.map((line) => {
-					// the form the agent calls, marked from its method to its URL
-					const at = line.includes("/todos/1/done") ? line.indexOf("POST") : -1;
-					// the closing backtick of the method and URL
-					const end = line.indexOf("`", at);
+					// the form the agent calls, marked from its tool to its argument
+					const at =
+						line.includes("post_todos_id_done") && line.endsWith("`1`")
+							? line.indexOf("tool")
+							: -1;
+					const end = line.length;
 
 					return (
 						<span class="block min-h-5">
@@ -412,11 +419,11 @@ export const Story = async () => {
 						figure={<Agent markdown={markdown} call={call} />}
 					>
 						<p>
-							The same handler streams the page as Markdown, with each form and
-							where it posts. A route with <code>.describe()</code> is also an{" "}
-							<a href="/agents#mcp">MCP</a> tool, so the agent calls “Done” as{" "}
-							<code>post_todos_id_done</code>. The handler runs as it did for
-							the click, and the result the agent reads is one line,{" "}
+							A route with <code>.describe()</code> is also an{" "}
+							<a href="/agents#mcp">MCP</a> tool, so an agent connected over MCP
+							reads the same page with each form named by its tool, and calls
+							“Done” as <code>post_todos_id_done</code>. The handler runs as it
+							did for the click, and the result the agent reads is one line,{" "}
 							<code>Redirected to /todos</code>.
 						</p>
 					</Step>
