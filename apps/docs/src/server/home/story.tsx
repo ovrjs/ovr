@@ -282,7 +282,7 @@ const Agent = (props: { markdown: string[]; call: string }) => (
 			</Dark>
 		</div>
 		<p data-request class="caption my-0">
-			post_todos_id_done → 303 See Other → “Redirected to /todos”
+			post_todos_id_done → text result: Redirected to /todos
 		</p>
 	</div>
 );
@@ -405,8 +405,9 @@ export const Story = async () => {
 							The same handler streams the page as Markdown, with each form and
 							where it posts. A route with <code>.describe()</code> is also an{" "}
 							<a href="/agents#mcp">MCP</a> tool, so the agent calls “Done” as{" "}
-							<code>post_todos_id_done</code>: the handler runs as it did for
-							the click, and the agent is told where it redirects.
+							<code>post_todos_id_done</code>. The handler runs as it did for
+							the click, and the result the agent reads is one line,{" "}
+							<code>Redirected to /todos</code>.
 						</p>
 					</Step>
 				</div>
