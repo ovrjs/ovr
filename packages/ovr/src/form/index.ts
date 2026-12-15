@@ -92,7 +92,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	 * Most characters of state before it is compressed: text is about a third of
 	 * its length compressed, so more than this could never fit, and is not tried.
 	 */
-	static readonly #maxStateText = 3800 * 6;
+	static get #maxStateText() {
+		return Form.#maxStateChars * 6;
+	}
 
 	/** Query param keys ordered as `[return, form]`. */
 	static readonly params = ["_return", "_form"] as const;

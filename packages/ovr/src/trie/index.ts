@@ -48,18 +48,9 @@ export class Trie {
 	 * Create a new trie.
 	 *
 	 * @param segment pattern segment
-	 * @param children static children nodes to add to staticMap
 	 */
-	constructor(segment = "/", children?: Trie[]) {
+	constructor(segment = "/") {
 		this.#seg = segment;
-
-		if (children?.length) {
-			this.#map = new Map();
-
-			for (const child of children) {
-				this.#map.set(child.#seg.charCodeAt(0), child);
-			}
-		}
 	}
 
 	/**
