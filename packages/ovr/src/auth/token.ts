@@ -12,15 +12,25 @@ export class Token {
 	 * @returns Its HMAC key
 	 */
 	static #key(secret: string) {
-		return Token.#keys.getOrInsertComputed(secret, () =>
-			crypto.subtle.importKey(
-				"raw",
-				Codec.encode(secret),
-				{ name: "HMAC", hash: "SHA-256" },
-				false,
-				["sign", "verify"],
-			),
-		);
+		let key = Token.#keys.get(secret);
+		if (!key) {
+			if (Token.#keys.size >= 16)
+				Token.#keys.delete(Token.#keys.keys().next().value!);
+			key = crypto.subtle
+				.importKey(
+					"raw",
+					Codec.encode(secret),
+					{ name: "HMAC", hash: "SHA-256" },
+					false,
+					["sign", "verify"],
+				)
+				.catch((error: unknown) => {
+					Token.#keys.delete(secret);
+					throw error;
+				});
+			Token.#keys.set(secret, key);
+		}
+		return key;
 	}
 
 	/** @returns A new random value of 256 bits, base64url, such as a challenge or code */

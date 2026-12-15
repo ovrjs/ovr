@@ -307,12 +307,14 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 		const issues: Schema.Issue[] = [];
 
 		for (let i = 0; i < rows.length; i++) {
-			const result = this.#schema.parse(decode ? decode(rows[i]) : rows[i], [
-				i,
-			]);
+			const row = decode ? decode(rows[i]) : rows[i];
+			const result = this.#schema.parse(row);
 
-			if (result.issues) append(issues, result.issues);
-			else data.push(result.data);
+			if (result.issues) {
+				// re-run with row index path only when invalid
+				const indexed = this.#schema.parse(row, [i]);
+				if (indexed.issues) append(issues, indexed.issues);
+			} else data.push(result.data);
 		}
 
 		if (issues.length) throw new Schema.AggregateIssue(issues);
@@ -419,8 +421,10 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 			// copied, a driver's row may be shared with other views
 			const decoded: Record<string, unknown> = { ...value };
 
-			for (const [key, convert] of keys) {
-				if (Object.hasOwn(decoded, key)) decoded[key] = convert(decoded[key]);
+			for (let i = 0; i < keys.length; i++) {
+				const entry = keys[i]!;
+				const key = entry[0];
+				if (Object.hasOwn(decoded, key)) decoded[key] = entry[1](decoded[key]);
 			}
 
 			return decoded;
@@ -1129,18 +1133,24 @@ class Base<T extends readonly Table.Any[]> {
 			},
 			{
 				values: (table: Table.Any, rows: unknown) => {
-					const list = (Array.isArray(rows) ? rows : [rows]).map((row, i) =>
-						Base.#parse(
-							Base.#write(table).insert,
-							row,
-							Array.isArray(rows) ? [i] : [],
-						),
-					);
+					const many = Array.isArray(rows);
+					const rawRows: unknown[] = many ? rows : [rows];
+					if (!rawRows.length) throw new TypeError("sql.values requires a row");
+
+					const { insert } = Base.#write(table);
+					const list: Record<string, unknown>[] = new Array(rawRows.length);
+					for (let i = 0; i < rawRows.length; i++) {
+						const result = insert.parse(rawRows[i]);
+						if (result.issues) {
+							const indexed = many ? insert.parse(rawRows[i], [i]) : result;
+							throw indexed;
+						}
+						list[i] = result.data;
+					}
 					const keys = Object.keys(table.columns).filter((key) =>
 						list.some((row) => Object.hasOwn(row, key)),
 					);
 
-					if (!list.length) throw new TypeError("sql.values requires a row");
 					if (!keys.length) {
 						if (list.length > 1)
 							throw new TypeError("sql.values requires a column");
@@ -1148,6 +1158,7 @@ class Base<T extends readonly Table.Any[]> {
 						return raw("DEFAULT VALUES");
 					}
 
+					const cols = keys.map((key) => table.columns[key]!);
 					// one fragment for every row, text is added to the segment before the next value
 					const strings = [
 						`(${keys.map(Identifier.quote).join(", ")}) VALUES `,
@@ -1166,7 +1177,7 @@ class Base<T extends readonly Table.Any[]> {
 							if (Object.hasOwn(row, key)) {
 								strings[strings.length - 1] += text;
 								strings.push("");
-								params.push(Base.#encode(table.columns[key]!, row[key]));
+								params.push(Base.#encode(cols[k]!, row[key]));
 								text = "";
 							} else {
 								text += "DEFAULT";

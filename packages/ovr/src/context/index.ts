@@ -648,12 +648,8 @@ export class Context<
 				// pages are HTML for browsers and Markdown for agents that ask for
 				// it, but a file to download, such as a page to print, is HTML
 				// for both
-				if (
-					!/^\s*attachment/i.test(
-						res.headers.get("content-disposition") ?? "",
-					) &&
-					this.#markdown()
-				) {
+				const disp = res.headers.get(Header.name.disp);
+				if ((!disp || !/^\s*attachment/i.test(disp)) && this.#markdown()) {
 					res.body = head
 						? null
 						: new Render(
@@ -698,6 +694,7 @@ export class Context<
 
 		const accept = this.req.headers.get(Header.name.accept);
 		// only an explicit request, browsers accept */*
+		if (!accept || !/text\/markdown/i.test(accept)) return false;
 		const markdown = Header.quality(accept, Mime.type.md, true);
 
 		return markdown > 0 && markdown >= Header.quality(accept, Mime.type.html);

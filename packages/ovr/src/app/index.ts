@@ -350,25 +350,27 @@ export class App {
 	 * @returns Trailing slash middleware
 	 */
 	#createTrailingSlash(mode: App.Options.TrailingSlash) {
-		return async (c: Context, next: Middleware.Next) => {
-			await next();
+		return (c: Context, next: Middleware.Next) => {
+			// a route matched, so skip the async wrapper on the hot path
+			if (c.route) return next();
 
-			// a route answered, its handler has already run
-			if (c.route || (c.res.status && c.res.status !== 404)) return;
+			return next().then(() => {
+				if (c.res.status && c.res.status !== 404) return;
 
-			const { pathname } = c.url;
-			const slash = pathname.endsWith("/");
-			const other =
-				mode === "always" && !slash
-					? pathname + "/"
-					: mode === "never" && pathname !== "/" && slash
-						? pathname.slice(0, -1)
-						: undefined;
+				const { pathname } = c.url;
+				const slash = pathname.endsWith("/");
+				const other =
+					mode === "always" && !slash
+						? pathname + "/"
+						: mode === "never" && pathname !== "/" && slash
+							? pathname.slice(0, -1)
+							: undefined;
 
-			if (!other || !this.#find(c.req.method, other)) return;
+				if (!other || !this.#find(c.req.method, other)) return;
 
-			c.url.pathname = other;
-			c.redirect(c.url, 308);
+				c.url.pathname = other;
+				c.redirect(c.url, 308);
+			});
 		};
 	}
 }

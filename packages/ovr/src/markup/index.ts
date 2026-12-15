@@ -76,7 +76,11 @@ export class Tag extends Chunk {
 				opening += ` ${key}`;
 			} else if (typeof value === "string") {
 				// a link that runs script, such as a website a user gave, is left out
-				if (!(urls.has(key.toLowerCase()) && script.test(value)))
+				if (!(
+					value.includes(":") &&
+					urls.has(key.toLowerCase()) &&
+					script.test(value)
+				))
 					opening += ` ${key}="${escape(value, true)}"`;
 			} else if (typeof value === "number" || typeof value === "bigint") {
 				opening += ` ${key}="${value}"`;
@@ -355,6 +359,11 @@ export class Renderer {
 		this.#context = context;
 	}
 
+	/** `true` when nothing remains to step after the chunk just returned */
+	get finished() {
+		return !this.#next && !this.#stack?.length;
+	}
+
 	/**
 	 * @returns The next chunk, a promise to wait for before the next step, or
 	 * `undefined` once the element is rendered
@@ -422,7 +431,8 @@ export class Renderer {
 								// checked once for each name, as its end tag is made
 								if (!tagName.test(tag))
 									throw new TypeError(`Invalid tag name: ${tag}`);
-								ends.set(tag, (end = new Tag(tag)));
+								end = new Tag(tag);
+								if (ends.size < 1024) ends.set(tag, end);
 							}
 
 							// text alone, the most common child, is one chunk with its tags
@@ -561,8 +571,8 @@ export class Renderer {
  * at the same time, and yielded in order.
  */
 class Parallel {
-	/** Render of each child */
-	readonly #children: Renderer[];
+	/** Render of each child, or its lone chunk when it finished synchronously */
+	readonly #children: (Renderer | Chunk | undefined)[];
 
 	/**
 	 * Children after the current one that can step: not waiting, and not done.
@@ -600,12 +610,56 @@ class Parallel {
 
 		// each child starts before any is waited for
 		for (const element of elements) {
+			if (element == null || typeof element === "boolean" || element === "")
+				continue;
+
+			if (
+				typeof element === "string" ||
+				typeof element === "number" ||
+				typeof element === "bigint"
+			) {
+				this.#children.push(new Chunk(element, raw));
+				continue;
+			}
+
+			if (element instanceof Chunk) {
+				this.#children.push(element);
+				continue;
+			}
+
+			if (
+				!raw &&
+				element instanceof Element &&
+				typeof element.tag === "string"
+			) {
+				const { tag, props } = element;
+				const { children } = props;
+
+				if (children == null && voids.has(tag) && element.take()) {
+					this.#children.push(new Tag(tag, props, true));
+					continue;
+				}
+
+				if (
+					(typeof children === "string" || typeof children === "number") &&
+					ends.has(tag) &&
+					element.take()
+				) {
+					this.#children.push(new Leaf(tag, props, children));
+					continue;
+				}
+			}
+
 			const child = new Renderer(element, raw, context);
 			const chunk = this.#advance(child);
 
-			if (chunk) child.queue = [chunk];
-			if (this.#children.push(child) > 1 && !child.done && !child.waiting)
-				this.#idle.push(child);
+			if (chunk && child.done) {
+				this.#children.push(chunk);
+			} else {
+				if (chunk) child.queue = [chunk];
+				if (this.#children.push(child) > 1 && !child.done && !child.waiting)
+					this.#idle.push(child);
+			}
 		}
 	}
 
@@ -618,6 +672,12 @@ class Parallel {
 
 			if (!child) return;
 
+			if (child instanceof Chunk) {
+				this.#children[this.#current++] = undefined;
+				if (this.#idle.length) this.#rest();
+				return child;
+			}
+
 			const chunks = child.queue;
 
 			if (chunks) {
@@ -625,19 +685,19 @@ class Parallel {
 
 				// the others go on as the current one is read, so whatever they
 				// wait for has started before they are next
-				this.#rest();
+				if (this.#idle.length) this.#rest();
 
 				// chunks are queued, never changed, the same chunk may be rendered again
 				return chunks.length === 1 ? chunks[0] : new Group(chunks);
 			}
 
-			if (child.done) this.#current++;
+			if (child.done) this.#children[this.#current++] = undefined;
 			else if (child.waiting) return this.#wait(child);
 			else {
 				const chunk = this.#advance(child);
 
 				if (chunk) {
-					this.#rest();
+					if (this.#idle.length) this.#rest();
 					return chunk;
 				}
 			}
@@ -649,7 +709,11 @@ class Parallel {
 		this.#closed = true;
 		this.#wake();
 
-		return Promise.allSettled(this.#children.map((child) => child.close()));
+		const closing: Promise<void>[] = [];
+		for (const child of this.#children)
+			if (child instanceof Renderer) closing.push(child.close());
+
+		return Promise.allSettled(closing);
 	}
 
 	/**
@@ -667,7 +731,10 @@ class Parallel {
 			return this.#fail(error);
 		}
 
-		if (result instanceof Chunk) return result;
+		if (result instanceof Chunk) {
+			if (child.finished) child.done = true;
+			return result;
+		}
 
 		if (result) {
 			child.waiting = true;

@@ -144,14 +144,20 @@ export class Metadata {
 			if (res.body) {
 				const reader = res.body.getReader();
 				let size = 0;
-				for (;;) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					if ((size += value.length) > Metadata.#limit) {
-						await reader.cancel();
-						return;
+				let finished = false;
+				try {
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) {
+							finished = true;
+							break;
+						}
+						if ((size += value.length) > Metadata.#limit) return;
+						chunks.push(value);
 					}
-					chunks.push(value);
+				} finally {
+					if (!finished) await reader.cancel().catch(() => {});
+					reader.releaseLock();
 				}
 			}
 		} catch (error) {

@@ -304,28 +304,36 @@ export class Codec {
 		 */
 		let buffer: ArrayBuffer | undefined;
 		let size = 0;
+		let finished = false;
 
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			const end = size + value.length;
-			if (end > limit) {
-				await reader.cancel();
-				return;
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) {
+					finished = true;
+					break;
+				}
+				const end = size + value.length;
+				if (end > limit) return;
+				if (!first) first = value;
+				else {
+					// reserved once a second chunk arrives: it costs more than a small
+					// body takes to read, and a body of one chunk needs none
+					if (!buffer) {
+						buffer = new ArrayBuffer(0, { maxByteLength: limit });
+						buffer.resize(Math.min(limit, Math.max(end, size * 2)));
+						new Uint8Array(buffer).set(first);
+					} else if (end > buffer.byteLength)
+						buffer.resize(
+							Math.min(limit, Math.max(end, buffer.byteLength * 2)),
+						);
+					new Uint8Array(buffer, size).set(value);
+				}
+				size = end;
 			}
-			if (!first) first = value;
-			else {
-				// reserved once a second chunk arrives: it costs more than a small
-				// body takes to read, and a body of one chunk needs none
-				if (!buffer) {
-					buffer = new ArrayBuffer(0, { maxByteLength: limit });
-					buffer.resize(Math.min(limit, Math.max(end, size * 2)));
-					new Uint8Array(buffer).set(first);
-				} else if (end > buffer.byteLength)
-					buffer.resize(Math.min(limit, Math.max(end, buffer.byteLength * 2)));
-				new Uint8Array(buffer, size).set(value);
-			}
-			size = end;
+		} finally {
+			if (!finished) await reader.cancel().catch(() => {});
+			reader.releaseLock();
 		}
 
 		// a chunk read is the reader's own, so a body of one is not copied

@@ -377,10 +377,9 @@ export class Multipart {
 		this.#opening = new Needle(`--${boundary}`);
 		this.#boundary = new Needle(`\r\n--${boundary}`);
 
-		// slightly larger than common chunk size/high water mark 64kb for leftover
-		// boundary, prevents having to grow memory for most requests. A plain
-		// buffer, a resizable one is slower to make and to search
-		this.#scratch = new Uint8Array(65 * Size.kb);
+		// allocated lazily on first copy so small forms don't allocate 65KB upfront;
+		// a plain buffer, a resizable one is slower to make and to search
+		this.#scratch = new Uint8Array(0);
 	}
 
 	/** Account for a source read and append or temporarily borrow its bytes. */
@@ -406,10 +405,13 @@ export class Multipart {
 					const grown = new Uint8Array(
 						Math.min(
 							this.#options.memory,
-							Math.max(required, this.#scratch.length * 2),
+							Math.max(
+								required + (this.#scratch.length ? 0 : Size.kb),
+								this.#scratch.length ? this.#scratch.length * 2 : 4 * Size.kb,
+							),
 						),
 					);
-					grown.set(this.#scratch.subarray(0, length));
+					if (length) grown.set(this.#scratch.subarray(0, length));
 					this.#memory = this.#scratch = grown;
 				}
 				this.#scratch.set(next.value, length);
@@ -427,8 +429,12 @@ export class Multipart {
 	/** Preserve unread bytes before the source can reuse its input storage. */
 	#retain() {
 		const length = this.#valid - this.#offset;
-		if (length > this.#scratch.length) this.#scratch = new Uint8Array(length);
-		this.#scratch.set(this.#memory.subarray(this.#offset, this.#valid));
+		if (length > this.#scratch.length)
+			this.#scratch = new Uint8Array(
+				Math.min(this.#options.memory, Math.max(length + Size.kb, 4 * Size.kb)),
+			);
+		if (length)
+			this.#scratch.set(this.#memory.subarray(this.#offset, this.#valid));
 		this.#memory = this.#scratch;
 		this.#valid = length;
 		this.#start -= this.#offset;
