@@ -207,13 +207,14 @@ export class App {
 	 */
 	readonly fetch = async (resource: RequestInfo | URL, options?: App.Fetch) => {
 		let init: RequestInit | undefined;
-		if (options)
+		if (options) {
 			for (const key in options) {
 				if (key === "ip") continue;
-				const { ip, ...rest } = options;
+				const { ip: _, ...rest } = options;
 				init = rest;
 				break;
 			}
+		}
 		const c = new Context(
 			resource instanceof Request && !init
 				? resource

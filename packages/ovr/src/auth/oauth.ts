@@ -166,10 +166,12 @@ export function oauth(
 
 		const now = Date.now();
 		let known = found.get(id);
-		if (known && known.expiration > now) return known.client;
-		if (known && known.stale <= now) {
-			found.delete(id);
-			known = undefined;
+		if (known) {
+			if (known.expiration > now) return known.client;
+			if (known.stale <= now) {
+				found.delete(id);
+				known = undefined;
+			}
 		}
 		if ((missing.get(id) ?? 0) > now) return;
 		missing.delete(id);

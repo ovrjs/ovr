@@ -1258,9 +1258,10 @@ class Writer {
 					if (!this.#controls) break;
 					const { name, value, type } = child.attrs;
 					if (child.tag === "button") out += inner();
+					if (!name) break;
 					// a list's row, whose items its tool's form lists
-					if (name && this.#arrays && Writer.#cell(name, this.#arrays)) break;
-					if (name && type !== "hidden") {
+					if (this.#arrays && Writer.#cell(name, this.#arrays)) break;
+					if (type !== "hidden") {
 						const box = type === "checkbox" || type === "radio";
 						const checked = "checked" in child.attrs;
 						// what it holds now: a box with a value names its row and

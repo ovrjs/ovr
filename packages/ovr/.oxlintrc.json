@@ -12,11 +12,7 @@
 		"typescript/prefer-includes": "error",
 		"eslint/no-unused-vars": [
 			"error",
-			{
-				"ignoreRestSiblings": true,
-				"argsIgnorePattern": "^_",
-				"varsIgnorePattern": "^_"
-			}
+			{ "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }
 		],
 		"typescript/unbound-method": "off",
 		"typescript/no-misused-spread": "off",

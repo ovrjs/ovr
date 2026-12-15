@@ -771,11 +771,13 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	) => {
 		const { sent, state } = await c.memo(this.#kept)(source, c);
 
+		if (sent === undefined) return state;
+
 		// another form's, such as another row's, is not this one's to show
-		if (sent !== undefined && sent !== to) return;
+		if (sent !== to) return;
 
 		// a GET form's submission is its page's URL, which is no other form's
-		if (sent !== undefined && state?.values && initial) {
+		if (state?.values && initial) {
 			for (const name of this.names) {
 				const mine = (initial as Record<string, unknown>)[name];
 				const theirs = (state.values as Record<string, unknown>)[name];

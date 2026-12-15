@@ -297,9 +297,12 @@ export class CBOR {
 		const major = initial >> 5;
 		const minor = initial & 0x1f;
 
-		if (major === 7 && minor === 20) return false;
-		if (major === 7 && minor === 21) return true;
-		if (major === 7 && minor === 22) return null;
+		if (major === 7) {
+			if (minor === 20) return false;
+			if (minor === 21) return true;
+			if (minor === 22) return null;
+			throw new Issue(`CBOR type ${major}`);
+		}
 
 		let length: number;
 		if (minor < 24) {
@@ -321,11 +324,11 @@ export class CBOR {
 				throw new Issue("CBOR text");
 			}
 		}
-		if ((major === 4 || major === 5) && length > 128)
-			throw new Issue("CBOR entries");
-		if (major === 4)
-			return Array.from({ length }, () => this.#parseNext(depth + 1));
-		if (major === 5) {
+		if (major === 4 || major === 5) {
+			if (length > 128) throw new Issue("CBOR entries");
+			if (major === 4)
+				return Array.from({ length }, () => this.#parseNext(depth + 1));
+
 			const map = new Map<CBOR.Key, CBOR.Value>();
 
 			for (let i = 0; i < length; i++) {

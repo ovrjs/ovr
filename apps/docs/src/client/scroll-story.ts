@@ -32,7 +32,7 @@ export class ScrollStory extends HTMLElement {
 
 					step.dataset.played = "";
 					this.#current = step;
-					this.#loop(step);
+					void this.#loop(step);
 
 					const ranges = step.dataset
 						.lines!.split(",")
