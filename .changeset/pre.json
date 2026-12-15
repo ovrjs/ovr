@@ -15,7 +15,6 @@
     "5-multipart",
     "7-agents",
     "8-auth",
-    "9-database",
-    "class-internals"
+    "9-database"
   ]
 }

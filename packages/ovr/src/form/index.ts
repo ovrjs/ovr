@@ -1,7 +1,7 @@
 import type { Context as View } from "../context/read.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
 import { Multipart } from "../multipart/index.js";
-import { Schema, ShapeUtil, Validation } from "../schema/index.js";
+import { Schema, type ShapeUtil, Validation } from "../schema/index.js";
 import { Checksum, Codec, Prose, type Util } from "../util/index.js";
 import { Compression } from "./pack.js";
 
@@ -35,18 +35,6 @@ export class FormState {
 	 * and send it back, and not much longer. Internal to ovr.
 	 */
 	static readonly kept = 60 * 60;
-
-	/**
-	 * Most characters of a form's state once it is compressed, which a cookie
-	 * holds: a browser takes about 4 KB of one, its name and attributes too.
-	 */
-	static readonly maxStateChars = 3800;
-
-	/**
-	 * Most characters of state before it is compressed: text is about a third of
-	 * its length compressed, so more than this could never fit, and is not tried.
-	 */
-	static readonly maxStateText = FormState.maxStateChars * 6;
 }
 
 /**
@@ -94,6 +82,18 @@ export class Address {
  * @template Shape Form field shape type
  */
 export class Form<Shape extends Field.Shape = Field.Shape> {
+	/**
+	 * Most characters of a form's state once it is compressed, which a cookie
+	 * holds: a browser takes about 4 KB of one, its name and attributes too.
+	 */
+	static readonly #maxStateChars = 3800;
+
+	/**
+	 * Most characters of state before it is compressed: text is about a third of
+	 * its length compressed, so more than this could never fit, and is not tried.
+	 */
+	static readonly #maxStateText = 3800 * 6;
+
 	/** Query param keys ordered as `[return, form]`. */
 	static readonly params = ["_return", "_form"] as const;
 
@@ -293,8 +293,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 					if (
 						!result.issues &&
 						// a value that could not fit the state alone is not kept
-						(!limit ||
-							JSON.stringify(result.data).length <= FormState.maxStateText)
+						(!limit || JSON.stringify(result.data).length <= Form.#maxStateText)
 					) {
 						Validation.own(sanitized, name, result.data);
 					}
@@ -472,8 +471,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		}
 
 		const bytes =
-			state && state.length <= FormState.maxStateChars
-				? await Compression.unpack(state, FormState.maxStateText * 3)
+			state && state.length <= Form.#maxStateChars
+				? await Compression.unpack(state, Form.#maxStateText * 3)
 				: undefined;
 		if (!bytes) return;
 
@@ -543,11 +542,11 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			} satisfies Field.State);
 			// only what could fit is compressed
 			const packed =
-				text.length <= FormState.maxStateText
+				text.length <= Form.#maxStateText
 					? await Compression.pack(Codec.encode(text))
 					: undefined;
 
-			if (packed !== undefined && packed.length <= FormState.maxStateChars) {
+			if (packed !== undefined && packed.length <= Form.#maxStateChars) {
 				state = packed;
 				break;
 			}
@@ -915,9 +914,6 @@ class Input {
 
 	/** Default message for a choice that is not one of the options */
 	static readonly choose = "Select an option";
-
-	/** Default message for a number field sent a value that is not a number */
-	static readonly numeric = "Enter a number";
 
 	/**
 	 * @param value Form data entry
@@ -3153,6 +3149,9 @@ export class Field {
 		return Field.#input({ type: "url" }).url(message);
 	}
 
+	/** Default message for a number field sent a value that is not a number */
+	static readonly #numeric = "Enter a number";
+
 	/**
 	 * @template T Input type, `number` or `range`
 	 * @param props Input props
@@ -3168,7 +3167,7 @@ export class Field {
 		return new FieldSchema<number, "input", T>(
 			{ props },
 			// text, such as an agent's, is not a field left empty
-			{ type: "number", message: Input.numeric, missing: Input.required },
+			{ type: "number", message: Field.#numeric, missing: Input.required },
 		).preprocess(Field.#toNumber);
 	}
 

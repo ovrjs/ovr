@@ -27,22 +27,22 @@ export namespace Trie {
 
 export class Trie {
 	/** Unique segment of the pattern trie */
-	readonly seg: string;
+	#seg: string;
 
 	/** Static child node map, key is the first character in the segment */
-	map: Map<number, Trie> | undefined;
+	#map: Map<number, Trie> | undefined;
 
 	/** Parametric child node */
-	param: ParamNode | undefined;
+	#param: ParamNode | undefined;
 
 	/** Matched route */
-	route: Route | undefined;
+	#route: Route | undefined;
 
 	/** Matched wildcard route */
-	wild: Route | undefined;
+	#wild: Route | undefined;
 
 	/** A parameter, `split` ignores the global flag `match` needs */
-	static readonly #param = /:.+?(?=\/|$)/g;
+	static readonly #paramPattern = /:.+?(?=\/|$)/g;
 
 	/**
 	 * Create a new trie.
@@ -51,13 +51,13 @@ export class Trie {
 	 * @param children static children nodes to add to staticMap
 	 */
 	constructor(segment = "/", children?: Trie[]) {
-		this.seg = segment;
+		this.#seg = segment;
 
 		if (children?.length) {
-			this.map = new Map();
+			this.#map = new Map();
 
 			for (const child of children) {
-				this.map.set(child.seg.charCodeAt(0), child);
+				this.#map.set(child.#seg.charCodeAt(0), child);
 			}
 		}
 	}
@@ -66,15 +66,32 @@ export class Trie {
 	 * @param segment new segment
 	 * @returns a clone of the Node with a new segment
 	 */
-	clone(segment: string) {
+	#clone(segment: string) {
 		const clone = new Trie(segment);
 
-		clone.map = this.map;
-		clone.param = this.param;
-		clone.route = this.route;
-		clone.wild = this.wild;
+		clone.#map = this.#map;
+		clone.#param = this.#param;
+		clone.#route = this.#route;
+		clone.#wild = this.#wild;
 
 		return clone;
+	}
+
+	/**
+	 * Replace this node's segment and children, clearing its matched routes.
+	 *
+	 * @param segment New segment
+	 * @param children Static child nodes
+	 */
+	#reset(segment: string, children: Trie[]) {
+		this.#seg = segment;
+		this.#map = new Map();
+		for (const child of children) {
+			this.#map.set(child.#seg.charCodeAt(0), child);
+		}
+		this.#param = undefined;
+		this.#route = undefined;
+		this.#wild = undefined;
 	}
 
 	/**
@@ -86,16 +103,16 @@ export class Trie {
 	 * @param segment new segment to use
 	 * @returns the new child produced from the new segment
 	 */
-	fork(charIndex: number, segment: string) {
+	#fork(charIndex: number, segment: string) {
 		const newChild = new Trie(segment.slice(charIndex)); // "movies/"
 
-		Object.assign(
-			this,
+		this.#reset(
 			// "api/" with the above as children
-			new Trie(this.seg.slice(0, charIndex), [
-				this.clone(this.seg.slice(charIndex)), // "posts/"
+			this.#seg.slice(0, charIndex),
+			[
+				this.#clone(this.#seg.slice(charIndex)), // "posts/"
 				newChild,
-			]),
+			],
 		);
 
 		return newChild;
@@ -108,29 +125,26 @@ export class Trie {
 	 *
 	 * @param segment
 	 */
-	split(segment: string) {
-		Object.assign(
-			this,
-			new Trie(segment, [this.clone(this.seg.slice(segment.length))]),
-		);
+	#split(segment: string) {
+		this.#reset(segment, [this.#clone(this.#seg.slice(segment.length))]);
 	}
 
 	/**
 	 * @param name name of the param
 	 * @returns the existing child with the same name, or creates a new
 	 */
-	set(name: string) {
-		if (this.param) {
-			if (this.param.name !== name) {
+	#set(name: string) {
+		if (this.#param) {
+			if (this.#param.name !== name) {
 				throw new TypeError(
-					`Conflicting param names "${this.param.name}" and "${name}"`,
+					`Conflicting param names "${this.#param.name}" and "${name}"`,
 				);
 			}
 
-			return this.param;
+			return this.#param;
 		}
 
-		return (this.param = new ParamNode(name));
+		return (this.#param = new ParamNode(name));
 	}
 
 	/**
@@ -154,10 +168,10 @@ export class Trie {
 	 * @returns The pattern as a request's path writes it
 	 */
 	static #encode(pattern: string) {
-		const params = pattern.match(Trie.#param) ?? [];
+		const params = pattern.match(Trie.#paramPattern) ?? [];
 
 		return Trie.escapes(pattern)
-			.split(Trie.#param)
+			.split(Trie.#paramPattern)
 			.map((part, i) => {
 				if (!part) return params[i] ?? "";
 				// each part after a parameter starts at a slash, and one before a
@@ -185,8 +199,8 @@ export class Trie {
 		const endsWithWildcard = pattern.endsWith("*");
 		if (endsWithWildcard) pattern = pattern.slice(0, -1);
 
-		const paramSegments = pattern.match(Trie.#param) ?? [];
-		const staticSegments = pattern.split(Trie.#param);
+		const paramSegments = pattern.match(Trie.#paramPattern) ?? [];
+		const staticSegments = pattern.split(Trie.#paramPattern);
 
 		// if the last segment is a param without a trailing slash
 		// then there will be an empty string, remove
@@ -205,7 +219,7 @@ export class Trie {
 				// there is only a second static segment (could just be "/")
 				// if there is a param to split them, so there must be a param here
 
-				const paramChild = current.set(
+				const paramChild = current.#set(
 					// param without the ":" (only increment when this is reached)
 					paramSegments[paramIndex++]!.slice(1),
 				);
@@ -224,23 +238,23 @@ export class Trie {
 			for (let charIndex = 0; ;) {
 				if (charIndex === staticSegment.length) {
 					// finished iterating through the staticSegment
-					if (charIndex < current.seg.length) {
+					if (charIndex < current.#seg.length) {
 						// too short
-						current.split(staticSegment);
+						current.#split(staticSegment);
 					}
 
 					break; // next segment
 				}
 
-				if (charIndex === current.seg.length) {
+				if (charIndex === current.#seg.length) {
 					// passed the end of the current node
-					if (!current.map) {
+					if (!current.#map) {
 						// new pattern, create new leaf
-						current.map = new Map();
+						current.#map = new Map();
 					} else {
 						// there's already static children,
 						// check to see if there's a leaf that starts with the char
-						const staticChild = current.map.get(
+						const staticChild = current.#map.get(
 							staticSegment.charCodeAt(charIndex),
 						);
 
@@ -255,15 +269,15 @@ export class Trie {
 
 					// otherwise, add new staticChild
 					const staticChild = new Trie(staticSegment.slice(charIndex));
-					current.map.set(staticSegment.charCodeAt(charIndex), staticChild);
+					current.#map.set(staticSegment.charCodeAt(charIndex), staticChild);
 					current = staticChild;
 
 					break; // next segment
 				}
 
-				if (staticSegment[charIndex] !== current.seg[charIndex]) {
+				if (staticSegment[charIndex] !== current.#seg[charIndex]) {
 					// different than the node - fork
-					current = current.fork(charIndex, staticSegment);
+					current = current.#fork(charIndex, staticSegment);
 
 					break; // next segment
 				}
@@ -275,13 +289,13 @@ export class Trie {
 
 		if (paramIndex < paramSegments.length) {
 			// final segment is a param
-			current.set(paramSegments[paramIndex]!.slice(1)).route = route;
+			current.#set(paramSegments[paramIndex]!.slice(1)).route = route;
 		} else if (endsWithWildcard) {
 			// final segment is a wildcard
-			current.wild = route;
+			current.#wild = route;
 		} else {
 			// final segment is static
-			current.route = route;
+			current.#route = route;
 		}
 
 		return this;
@@ -296,29 +310,29 @@ export class Trie {
 		pathname: string,
 		start = 0,
 	): { route: Route; params: Trie.Params } | null {
-		const end = start + this.seg.length;
+		const end = start + this.#seg.length;
 
 		if (
 			// too short
 			pathname.length < end ||
 			// segment does not match current node segment
-			!pathname.startsWith(this.seg, start)
+			!pathname.startsWith(this.#seg, start)
 		) {
 			return null;
 		}
 
 		if (pathname.length === end) {
 			// reached the end of the path
-			if (this.route) return { route: this.route, params: {} };
+			if (this.#route) return { route: this.#route, params: {} };
 
-			if (this.wild) return { route: this.wild, params: { "*": "" } };
+			if (this.#wild) return { route: this.#wild, params: { "*": "" } };
 
 			return null;
 		}
 
-		if (this.map) {
+		if (this.#map) {
 			// check for a static leaf that starts with the first character
-			const staticChild = this.map.get(pathname.charCodeAt(end));
+			const staticChild = this.#map.get(pathname.charCodeAt(end));
 
 			if (staticChild) {
 				const result = staticChild.find(pathname, end);
@@ -327,7 +341,7 @@ export class Trie {
 		}
 
 		// check for param leaf
-		if (this.param) {
+		if (this.#param) {
 			const slashIndex = pathname.indexOf("/", end);
 
 			// if there is not a slash immediately following this.segment
@@ -336,20 +350,20 @@ export class Trie {
 				if (
 					// param is the end of the pathname
 					slashIndex === -1 &&
-					this.param.route
+					this.#param.route
 				) {
 					// a computed key would take V8's slow path for literals
 					const params: Record<string, string> = {};
-					params[this.param.name] = pathname.slice(end);
-					return { route: this.param.route, params };
-				} else if (slashIndex !== -1 && this.param.child) {
+					params[this.#param.name] = pathname.slice(end);
+					return { route: this.#param.route, params };
+				} else if (slashIndex !== -1 && this.#param.child) {
 					// there's a static node after the param
 					// this is how there can be multiple params, "/" in between
-					const result = this.param.child.find(pathname, slashIndex);
+					const result = this.#param.child.find(pathname, slashIndex);
 
 					if (result) {
 						// add original params to the result
-						result.params[this.param.name] = pathname.slice(end, slashIndex);
+						result.params[this.#param.name] = pathname.slice(end, slashIndex);
 
 						return result;
 					}
@@ -358,8 +372,8 @@ export class Trie {
 		}
 
 		// check for wildcard leaf
-		if (this.wild) {
-			return { route: this.wild, params: { "*": pathname.slice(end) } };
+		if (this.#wild) {
+			return { route: this.#wild, params: { "*": pathname.slice(end) } };
 		}
 
 		return null;

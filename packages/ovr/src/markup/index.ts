@@ -180,9 +180,6 @@ class Tags {
 	/** End tags by name, shared by every render */
 	static readonly ends = new Map<string, Tag>();
 
-	/** A tag name, which cannot end its tag or start a comment */
-	static readonly tagName = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
-
 	/**
 	 * HTML tags that do not require a closing tag.
 	 *
@@ -337,6 +334,9 @@ type Sequence = {
  * a loop instead of a generator and a promise for each chunk at every level.
  */
 export class Renderer {
+	/** A tag name, which cannot end its tag or start a comment */
+	static readonly #tagName = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
+
 	/** Chunks rendered before the element is its parent's current child */
 	queue: Chunk[] | undefined;
 
@@ -449,7 +449,7 @@ export class Renderer {
 							let end = Tags.ends.get(tag);
 							if (!end) {
 								// checked once for each name, as its end tag is made
-								if (!Tags.tagName.test(tag))
+								if (!Renderer.#tagName.test(tag))
 									throw new TypeError(`Invalid tag name: ${tag}`);
 								end = new Tag(tag);
 								if (Tags.ends.size < 1024) Tags.ends.set(tag, end);

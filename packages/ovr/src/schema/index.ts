@@ -436,70 +436,6 @@ export namespace ShapeUtil {
 	> = globalThis.Omit<A, keyof B> & B;
 }
 
-/** Shared runtime shape operations used by object and form schema methods. */
-export class ShapeUtil {
-	/**
-	 * Merge two record-like shapes where `extra` keys override `shape`.
-	 *
-	 * @template S Base shape
-	 * @template E Extra shape
-	 * @param shape Base shape
-	 * @param extra Extra values to merge
-	 * @returns Merged shape
-	 */
-	static extend<
-		S extends Record<string, unknown>,
-		E extends Record<string, unknown>,
-	>(shape: S, extra: E): ShapeUtil.Extend<S, E> {
-		return { ...shape, ...extra };
-	}
-
-	/**
-	 * Pick keys from a record-like shape.
-	 *
-	 * @template S Shape
-	 * @template N Selected key names
-	 * @param shape Source shape
-	 * @param names Non-empty list of keys to include
-	 * @returns Picked shape
-	 */
-	static pick<S extends Record<string, unknown>, N extends ShapeUtil.Name<S>>(
-		shape: S,
-		names: readonly [N, ...N[]],
-	): Pick<S, N> {
-		const out: Record<string, unknown> = {};
-
-		for (const name of names) {
-			if (name in shape) Validation.own(out, name, shape[name]);
-		}
-
-		return out as Pick<S, N>;
-	}
-
-	/**
-	 * Omit keys from a record-like shape.
-	 *
-	 * @template S Shape
-	 * @template N Removed key names
-	 * @param shape Source shape
-	 * @param names Non-empty list of keys to remove
-	 * @returns Omitted shape
-	 */
-	static omit<S extends Record<string, unknown>, N extends ShapeUtil.Name<S>>(
-		shape: S,
-		names: readonly [N, ...N[]],
-	): Omit<S, N> {
-		const remove = new Set<string>(names);
-		const out: Record<string, unknown> = {};
-
-		for (const [name, value] of Object.entries(shape)) {
-			if (!remove.has(name)) Validation.own(out, name, value);
-		}
-
-		return out as Omit<S, N>;
-	}
-}
-
 // named classes, so their published types are written by name and do not
 // spell out what `Error` has in each runtime, such as Node's
 
@@ -2507,6 +2443,67 @@ class ObjectSchema<
 	}
 
 	/**
+	 * Merge two record-like shapes where `extra` keys override `shape`.
+	 *
+	 * @template S Base shape
+	 * @template E Extra shape
+	 * @param shape Base shape
+	 * @param extra Extra values to merge
+	 * @returns Merged shape
+	 */
+	static #extend<
+		S extends Record<string, unknown>,
+		E extends Record<string, unknown>,
+	>(shape: S, extra: E): ShapeUtil.Extend<S, E> {
+		return { ...shape, ...extra };
+	}
+
+	/**
+	 * Pick keys from a record-like shape.
+	 *
+	 * @template S Shape
+	 * @template N Selected key names
+	 * @param shape Source shape
+	 * @param names Non-empty list of keys to include
+	 * @returns Picked shape
+	 */
+	static #pick<S extends Record<string, unknown>, N extends ShapeUtil.Name<S>>(
+		shape: S,
+		names: readonly [N, ...N[]],
+	): Pick<S, N> {
+		const out: Record<string, unknown> = {};
+
+		for (const name of names) {
+			if (name in shape) Validation.own(out, name, shape[name]);
+		}
+
+		return out as Pick<S, N>;
+	}
+
+	/**
+	 * Omit keys from a record-like shape.
+	 *
+	 * @template S Shape
+	 * @template N Removed key names
+	 * @param shape Source shape
+	 * @param names Non-empty list of keys to remove
+	 * @returns Omitted shape
+	 */
+	static #omit<S extends Record<string, unknown>, N extends ShapeUtil.Name<S>>(
+		shape: S,
+		names: readonly [N, ...N[]],
+	): Omit<S, N> {
+		const remove = new Set<string>(names);
+		const out: Record<string, unknown> = {};
+
+		for (const [name, value] of Object.entries(shape)) {
+			if (!remove.has(name)) Validation.own(out, name, value);
+		}
+
+		return out as Omit<S, N>;
+	}
+
+	/**
 	 * Merge `extra` into the current shape.
 	 *
 	 * @template E Extra shape type
@@ -2528,7 +2525,7 @@ class ObjectSchema<
 	): Schema.Object<ShapeUtil.Extend<Shape, E>, Mode>;
 	extend(extra: Schema.Object.Shape | Schema.Object<any>) {
 		return new ObjectSchema(
-			ShapeUtil.extend(
+			ObjectSchema.#extend(
 				this.shape,
 				extra instanceof ObjectSchema ? extra.shape : extra,
 			),
@@ -2548,7 +2545,7 @@ class ObjectSchema<
 		names: readonly [N, ...N[]],
 	): Schema.Object<Pick<Shape, N>, Mode> {
 		return new ObjectSchema(
-			ShapeUtil.pick(this.shape, names),
+			ObjectSchema.#pick(this.shape, names),
 			this.#mode,
 			this.def.description,
 		);
@@ -2565,7 +2562,7 @@ class ObjectSchema<
 		names: readonly [N, ...N[]],
 	): Schema.Object<Omit<Shape, N>, Mode> {
 		return new ObjectSchema(
-			ShapeUtil.omit(this.shape, names),
+			ObjectSchema.#omit(this.shape, names),
 			this.#mode,
 			this.def.description,
 		);
