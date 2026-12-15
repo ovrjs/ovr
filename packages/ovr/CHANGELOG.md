@@ -1,5 +1,12 @@
 # ovr
 
+## 7.0.0-next.117
+
+### Patch Changes
+
+- 513c3bb: - Group internal state and helpers on classes so stack traces identify the owning class. The public API is unchanged.
+  - Validate invalid query results and bulk inserts once per row, preserving the row index in each issue.
+
 ## 7.0.0-next.116
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @ovrjs/size
 
+## 0.0.2-next.117
+
+### Patch Changes
+
+- Updated dependencies [513c3bb]
+  - ovr@7.0.0-next.117
+
 ## 0.0.2-next.116
 
 ### Patch Changes
