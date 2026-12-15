@@ -191,7 +191,7 @@ function setup() {
 	);
 	// Execute the exact served JavaScript module, no scripts are on the page yet
 	const init: typeof listen = new Function(
-		`${source.replace("export function", "function")}\nreturn listen;`,
+		`${source.replace("export ", "")}\nreturn listen;`,
 	)();
 	return {
 		first,
@@ -512,7 +512,7 @@ test("auto-initializes later streamed forms without attaching duplicate handlers
 			observe = observe;
 		},
 	);
-	new Function(source.replace("export function", "function"))();
+	new Function(source.replace("export ", ""))();
 	expect(observe).toHaveBeenCalledOnce();
 	expect(state.first.handler).toBeDefined();
 	expect(state.second.handler).toBeUndefined();

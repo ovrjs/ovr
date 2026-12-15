@@ -1,9 +1,9 @@
-import { type App, agents } from "../app/index.js";
-import { auths, grant } from "../auth/index.js";
+import { type App, Protocol } from "../app/index.js";
+import { Registry } from "../auth/index.js";
 import { Context } from "../context/index.js";
-import { type Field, entries, forms, sent } from "../form/index.js";
-import { endpoints, version } from "../mcp/index.js";
-import { type ExtractParams, type Route, tooled } from "../route/index.js";
+import { type Field, FormState, Submission } from "../form/index.js";
+import { Rpc } from "../mcp/index.js";
+import { type ExtractParams, type Route, Routing } from "../route/index.js";
 import { Header, Method, Mime } from "../util/index.js";
 
 export namespace Tester {
@@ -142,12 +142,12 @@ export class Tester {
 
 	/** The `Auth` the app uses, which signs the user in */
 	get #auth() {
-		return auths.get(this.#app.fetch);
+		return Registry.auths.get(this.#app.fetch);
 	}
 
 	/** Where requests are made to: the origin people sign in at */
 	get #origin() {
-		return this.#auth?.[agents].origin ?? "http://localhost";
+		return this.#auth?.[Protocol.agents].origin ?? "http://localhost";
 	}
 
 	/**
@@ -193,16 +193,16 @@ export class Tester {
 			method === Method.get || method === Method.head
 				? undefined
 				: new FormData();
-		const shape = route && forms.get(route)?.shape;
+		const shape = route && FormState.forms.get(route)?.shape;
 
 		for (const [name, value] of Object.entries(init?.data ?? {})) {
 			const field =
 				shape && Object.hasOwn(shape, name) ? shape[name] : undefined;
 
-			for (const [at, item] of entries(field, name, value)) {
-				if (!body) url.searchParams.append(at, sent(item));
+			for (const [at, item] of Submission.entries(field, name, value)) {
+				if (!body) url.searchParams.append(at, Submission.sent(item));
 				else if (item instanceof Blob) body.append(at, item);
-				else body.append(at, sent(item));
+				else body.append(at, Submission.sent(item));
 			}
 		}
 
@@ -253,26 +253,26 @@ export class Tester {
 			? [Tester.Arguments<Pattern, Shape>?]
 			: [Tester.Arguments<Pattern, Shape>]
 	): Promise<Tester.Result> => {
-		const name = route[tooled] ? route.tool.name() : undefined;
+		const name = route[Routing.tooled] ? route.tool.name() : undefined;
 		// a description is not part of a route's type
 		if (!name)
 			throw new TypeError(
 				`${route.method} ${route.pattern} has no tool: describe() the route for agents to call it`,
 			);
 
-		const path = endpoints.get(this.#app.fetch);
+		const path = Rpc.endpoints.get(this.#app.fetch);
 		if (!path) throw new TypeError("The app has no Mcp endpoint to call");
 		const endpoint = new URL(path, this.#origin);
 
 		const headers = new Headers({
 			[Header.name.type]: Mime.type.json,
 			accept: `${Mime.type.json}, text/event-stream`,
-			"mcp-protocol-version": version,
+			"mcp-protocol-version": Rpc.version,
 			"mcp-method": "tools/call",
 			"mcp-name": name,
 		});
 		if (this.#auth && this.#user !== undefined) {
-			this.#token ??= this.#auth[grant](
+			this.#token ??= this.#auth[Registry.grant](
 				this.#user,
 				endpoint.href,
 				Tester.#agent,
@@ -292,7 +292,7 @@ export class Tester {
 						name,
 						arguments: args ?? {},
 						_meta: {
-							"io.modelcontextprotocol/protocolVersion": version,
+							"io.modelcontextprotocol/protocolVersion": Rpc.version,
 							"io.modelcontextprotocol/clientInfo": {
 								name: Tester.#agent.name,
 								version: "1",

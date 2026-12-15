@@ -11,6 +11,11 @@ export class Unsupported extends Malformed {}
 
 /** Sequence of bytes to find within the stream */
 class Needle extends Uint8Array {
+	/**
+	 * New line needle shared by requests and parts.
+	 */
+	static readonly newLine = new Needle("\r\n\r\n");
+
 	/** Index of the last character in the needle */
 	readonly end = this.length - 1;
 
@@ -265,24 +270,20 @@ type LimitClass = Limit;
 type MalformedClass = Malformed;
 type UnsupportedClass = Unsupported;
 
-/** Default most memory a request body takes while it is read, 4MB */
-export const memory = 4 * Size.mb;
-
-/** Message for a body that ends before its closing boundary */
-const unexpectedEnd = "Unexpected End of Body";
-
-/**
- * New line needle to share across requests and parts. Outside the class, since
- * a static made as the class loads is a side effect, which keeps `Multipart`
- * in bundles that only use its errors.
- */
-const newLine = new Needle("\r\n\r\n");
+/** Request limits shared by the app and multipart parser. */
+export class Defaults {
+	/** Default most memory a request body takes while it is read, 4MB */
+	static readonly memory = 4 * Size.mb;
+}
 
 /**
  * The parts of a multipart request, read one at a time as the body arrives.
  * It reads the request's body, which cannot be read another way after.
  */
 export class Multipart {
+	/** Message for a body that ends before its closing boundary */
+	static readonly #unexpectedEnd = "Unexpected End of Body";
+
 	/** A body over a limit, answered 413 when a route does not catch it */
 	static readonly Limit: new (message?: string) => Multipart.Limit = Limit;
 
@@ -299,7 +300,7 @@ export class Multipart {
 
 	/** Parser options */
 	readonly #options: Record<keyof Multipart.Options, number> = {
-		memory,
+		memory: Defaults.memory,
 		payload: 16 * Size.mb,
 		parts: 1000,
 	};
@@ -596,7 +597,7 @@ export class Multipart {
 				}
 				if (!pending?.length) {
 					// the body ended inside the part
-					if (!found) throw new Malformed(unexpectedEnd);
+					if (!found) throw new Malformed(Multipart.#unexpectedEnd);
 					pending = found;
 					state.ended = true;
 				}
@@ -711,9 +712,9 @@ export class Multipart {
 
 			// a form without fields sends only the closing delimiter
 			for (let i = 0; !(await this.#closed()); i++) {
-				const headers = await this.#findConcat(newLine);
+				const headers = await this.#findConcat(Needle.newLine);
 				// a body ends with the closing delimiter, after the last part
-				if (!headers) throw new Malformed(unexpectedEnd);
+				if (!headers) throw new Malformed(Multipart.#unexpectedEnd);
 				if (i === this.#options.parts) throw new Limit("Too Many Parts");
 
 				const { stream, state } = this.#findStream(this.#boundary);
@@ -734,7 +735,7 @@ export class Multipart {
 					state.detached = true;
 					await state.pulling?.catch(() => {});
 					if (!state.ended && !(await this.#skip(this.#boundary)))
-						throw new Malformed(unexpectedEnd);
+						throw new Malformed(Multipart.#unexpectedEnd);
 				}
 			}
 

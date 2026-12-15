@@ -1,33 +1,29 @@
-import { type App, agents, direct, mount } from "../app/index.js";
-import { type Context, agent } from "../context/index.js";
+import { type App, Protocol } from "../app/index.js";
+import { type Context, RequestState } from "../context/index.js";
+import { type Field, Fields, FormState, Submission } from "../form/index.js";
+import { Route, Routing } from "../route/index.js";
+import { Schema, Validation } from "../schema/index.js";
 import {
-	type Field,
-	entries,
-	forms,
-	field as isField,
-	sent,
-	whole,
-} from "../form/index.js";
-import { Route, parameters, schemas, tooled } from "../route/index.js";
-import { Schema, base } from "../schema/index.js";
-import {
+	Cache,
 	Codec,
 	Header,
 	Method,
 	Mime,
 	Prose,
 	Size,
-	noStore,
 } from "../util/index.js";
 
-/** The protocol version the endpoint speaks. Internal to ovr. */
-export const version = "2026-07-28";
+/** MCP version and registered endpoints. */
+export class Rpc {
+	/** The protocol version the endpoint speaks. Internal to ovr. */
+	static readonly version = "2026-07-28";
 
-/**
- * The path of each app's first MCP endpoint, by the app's `fetch`. Internal
- * to ovr, for what calls an app's tools without being given the endpoint.
- */
-export const endpoints = new WeakMap<App["fetch"], string>();
+	/**
+	 * The path of each app's first MCP endpoint, by the app's `fetch`. Internal
+	 * to ovr, for what calls an app's tools without being given the endpoint.
+	 */
+	static readonly endpoints = new WeakMap<App["fetch"], string>();
+}
 
 /** JSON-RPC request id */
 type Id = string | number | null;
@@ -130,7 +126,7 @@ export namespace Mcp {
 	/** Authorization the MCP endpoint uses, `Auth` implements it */
 	export interface Auth {
 		/** What the MCP endpoint needs to sign agents in, internal to ovr */
-		readonly [agents]: {
+		readonly [Protocol.agents]: {
 			/** Origin of the authorization server */
 			readonly origin: string;
 
@@ -149,7 +145,7 @@ export namespace Mcp {
 			mount(
 				app: App.Mount,
 				resource: string,
-			): ReturnType<App.Service[typeof mount]>;
+			): ReturnType<App.Service[typeof Protocol.mount]>;
 		};
 	}
 }
@@ -166,7 +162,7 @@ export namespace Mcp {
  */
 export class Mcp<P extends string = string> {
 	/** Supported protocol versions */
-	static readonly #versions = [version];
+	static readonly #versions = [Rpc.version];
 
 	/**
 	 * Earlier versions, which start with `initialize`, newest first. Clients
@@ -215,12 +211,14 @@ export class Mcp<P extends string = string> {
 	 * @param app App to serve
 	 * @returns The MCP endpoint routes, and the endpoints agents sign in with
 	 */
-	[mount](app: App.Mount): ReturnType<App.Service[typeof mount]> {
+	[Protocol.mount](
+		app: App.Mount,
+	): ReturnType<App.Service[typeof Protocol.mount]> {
 		if (this.#app)
 			throw new TypeError("An Mcp endpoint can only be mounted on one app.");
 		this.#app = app;
 		const { path, auth } = this.#options;
-		if (!endpoints.has(app.fetch)) endpoints.set(app.fetch, path);
+		if (!Rpc.endpoints.has(app.fetch)) Rpc.endpoints.set(app.fetch, path);
 
 		const routes: Route[] = [
 			Route.post(path).use((c) => this.#handle(c)),
@@ -238,13 +236,13 @@ export class Mcp<P extends string = string> {
 		// the endpoint is the way in for agents, not a page of the app: its
 		// request is not the app's to handle. The request it makes to a route
 		// for the agent is, once, as the agent's user
-		for (const route of routes) direct.add(route);
+		for (const route of routes) Protocol.direct.add(route);
 
 		if (auth) {
 			// protected resource metadata, RFC 9728
 			// by the configured origin, the one tokens are issued for, and not the
 			// request's host, which anyone can choose
-			const { origin } = auth[agents];
+			const { origin } = auth[Protocol.agents];
 			// part of the way in too, an agent reads it before it has a token
 			const discovery = Route.get(Mcp.#discovery + path).use((c) => {
 				c.res.headers.set("access-control-allow-origin", "*");
@@ -255,12 +253,15 @@ export class Mcp<P extends string = string> {
 					resource_name: this.#options.name ?? new URL(origin).host,
 				});
 			});
-			direct.add(discovery);
+			Protocol.direct.add(discovery);
 			routes.push(discovery);
 
 			return [
 				...routes,
-				auth[agents].mount(app, new URL(path, auth[agents].origin).href),
+				auth[Protocol.agents].mount(
+					app,
+					new URL(path, auth[Protocol.agents].origin).href,
+				),
 			];
 		}
 
@@ -269,7 +270,7 @@ export class Mcp<P extends string = string> {
 
 	/** @param c Request context */
 	async #handle(c: Context) {
-		noStore(c.res.headers);
+		Cache.noStore(c.res.headers);
 
 		let id: Id = null;
 		const reply = (body: Json, status?: number) =>
@@ -439,7 +440,10 @@ export class Mcp<P extends string = string> {
 		const { auth, path } = this.#options;
 		if (!auth) return null;
 
-		const session = await auth[agents].bearer(c, new URL(path, c.url).href);
+		const session = await auth[Protocol.agents].bearer(
+			c,
+			new URL(path, c.url).href,
+		);
 		if (session) return session;
 
 		c.res.headers.set(
@@ -697,12 +701,12 @@ export class Mcp<P extends string = string> {
 		const tools: Json[] = [];
 
 		for (const route of this.#app!.routes) {
-			if (!route[tooled]) continue;
+			if (!route[Routing.tooled]) continue;
 
 			const { tool } = route;
 			const name = tool.name();
 			const { read } = tool;
-			const shape = forms.get(route)?.shape;
+			const shape = FormState.forms.get(route)?.shape;
 			// names are unique, app.use() throws for two routes sharing one
 
 			const properties: Json = {};
@@ -721,7 +725,7 @@ export class Mcp<P extends string = string> {
 			}
 
 			for (const [param, key] of Mcp.#params(route)) {
-				const schema = route[schemas]?.[key];
+				const schema = route[Routing.schemas]?.[key];
 				properties[param] = schema ? Mcp.#json(schema) : { type: "string" };
 				required.add(param);
 			}
@@ -768,7 +772,7 @@ export class Mcp<P extends string = string> {
 			// each item of a list, as its own fields are sent
 			const items = property.items as Json | undefined;
 			if (!items) return property;
-			if (isField(item))
+			if (Fields.is(item))
 				return { ...property, items: Mcp.#property(item, items) };
 
 			const cells = { ...(items.properties as Json) };
@@ -790,7 +794,7 @@ export class Mcp<P extends string = string> {
 						),
 					};
 
-		if (whole(field)) {
+		if (Fields.whole(field)) {
 			const {
 				type: _,
 				contentMediaType: __,
@@ -810,7 +814,7 @@ export class Mcp<P extends string = string> {
 	 */
 	static #params(route: Route) {
 		return new Map(
-			Array.from(route.pattern.matchAll(parameters), ([, name]) =>
+			Array.from(route.pattern.matchAll(Routing.parameters), ([, name]) =>
 				name ? [name, name] : ["wildcard", "*"],
 			),
 		);
@@ -848,7 +852,7 @@ export class Mcp<P extends string = string> {
 	static #lines(field: Field.Any) {
 		if (field.tag !== "textarea") return false;
 
-		return base(field.def).type === "array";
+		return Validation.base(field.def).type === "array";
 	}
 
 	/**
@@ -925,7 +929,7 @@ export class Mcp<P extends string = string> {
 			const value = args[param];
 			for (const { message } of typeof value === "string" ||
 			typeof value === "number"
-				? (route[schemas]?.[key]?.parse(String(value)).issues ?? [])
+				? (route[Routing.schemas]?.[key]?.parse(String(value)).issues ?? [])
 				: [{ message: "Required field" }])
 				issues.push({ path: param, message });
 		}
@@ -958,7 +962,7 @@ export class Mcp<P extends string = string> {
 		const read = route.method === Method.get;
 		const body = new FormData();
 
-		const shape = forms.get(route)?.shape;
+		const shape = FormState.forms.get(route)?.shape;
 
 		if (shape && !read) {
 			// named here, the form would only count one part too many
@@ -991,7 +995,7 @@ export class Mcp<P extends string = string> {
 			// a parameter is in the path, and also sent when a field has its name
 			if (pathParams.has(name) && !field) continue;
 
-			for (const [at, item, leaf] of entries(field, name, value)) {
+			for (const [at, item, leaf] of Submission.entries(field, name, value)) {
 				if (!read && leaf?.type === "file") {
 					const file = Mcp.#upload(item);
 					if (!file)
@@ -1006,8 +1010,8 @@ export class Mcp<P extends string = string> {
 							true,
 						);
 					body.append(at, file);
-				} else if (read) url.searchParams.append(at, sent(item));
-				else body.append(at, sent(item));
+				} else if (read) url.searchParams.append(at, Submission.sent(item));
+				else body.append(at, Submission.sent(item));
 			}
 		}
 
@@ -1042,7 +1046,7 @@ export class Mcp<P extends string = string> {
 	#tool(c: Context) {
 		return (method: string, action: URL) => {
 			const match = this.#find(c, method, action);
-			if (!match?.route[tooled]) return;
+			if (!match?.route[Routing.tooled]) return;
 			const name = match.route.tool.name();
 
 			// the address's parameters, as the arguments the tool takes them by
@@ -1054,7 +1058,7 @@ export class Mcp<P extends string = string> {
 			// an agent sends as an array, which the page shows as rows or lines
 			const choices = new Set<string>();
 			const lists = new Set<string>();
-			const shape = forms.get(match.route)?.shape;
+			const shape = FormState.forms.get(match.route)?.shape;
 			const rendered = (field: Field.Any) => field.options?.length === 0;
 
 			for (const name in shape) {
@@ -1068,7 +1072,7 @@ export class Mcp<P extends string = string> {
 				}
 
 				lists.add(name);
-				if (isField(item)) {
+				if (Fields.is(item)) {
 					if (rendered(item)) choices.add(name);
 				} else {
 					for (const key of Object.keys(item))
@@ -1171,7 +1175,11 @@ export class Mcp<P extends string = string> {
 			},
 			signal: c.req.signal,
 		});
-		agent.set(req, { session, tool: this.#tool(c), ...(sent && { sent }) });
+		RequestState.agent.set(req, {
+			session,
+			tool: this.#tool(c),
+			...(sent && { sent }),
+		});
 		const res = await this.#app!.fetch(req, { ip: c.ip });
 		// the last page read, after any redirects
 		const content = res.headers.get("content-language");
@@ -1224,7 +1232,7 @@ export class Mcp<P extends string = string> {
 				if (
 					wrote &&
 					(res.status === 307 || res.status === 308) &&
-					this.#find(c, init.method!, next)?.route[tooled] &&
+					this.#find(c, init.method!, next)?.route[Routing.tooled] &&
 					i < Mcp.#redirects
 				) {
 					url = next;

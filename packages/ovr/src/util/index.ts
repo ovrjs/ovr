@@ -70,6 +70,19 @@ export class Mime {
 	}
 }
 
+/** Response caching policy. */
+export class Cache {
+	/**
+	 * Keeps a response out of shared and browser caches, for one that is
+	 * personal or used once.
+	 *
+	 * @param headers Response headers
+	 */
+	static noStore(headers: Headers) {
+		headers.set("cache-control", "no-store");
+	}
+}
+
 /** Header parsing utils */
 export class Header {
 	/** Header name constants */
@@ -229,15 +242,6 @@ export class Header {
 		return parsed;
 	}
 }
-
-/**
- * Keeps a response out of shared and browser caches, for one that is
- * personal or used once.
- *
- * @param headers Response headers
- */
-export const noStore = (headers: Headers) =>
-	headers.set("cache-control", "no-store");
 
 /** Checksum util */
 export class Checksum {

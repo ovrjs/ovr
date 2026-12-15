@@ -11,89 +11,88 @@ type Failure = {
 	message: string | undefined;
 };
 
-/**
- * Keywords a schema adds to its JSON Schema as an object's property, which
- * fields use for their label and an unchecked box's default.
- */
-export const annotate = Symbol("annotate");
+/** Schema operations shared by fields, tables and tools. */
+export class Validation {
+	/**
+	 * Keywords a schema adds to its JSON Schema as an object's property, which
+	 * fields use for their label and an unchecked box's default.
+	 */
+	static readonly annotate = Symbol("annotate");
 
-/**
- * Preprocessors that only normalize input, so a stored value parses unchanged.
- * Tables allow these and reject other preprocessors.
- */
-export const normalizers = new WeakSet<(value: any) => unknown>();
+	/**
+	 * Preprocessors that only normalize input, so a stored value parses unchanged.
+	 * Tables allow these and reject other preprocessors.
+	 */
+	static readonly normalizers = new WeakSet<(value: any) => unknown>();
 
-/**
- * Set a property, defining `__proto__` as data since assigning it would
- * change the object's prototype.
- *
- * @param data Object to set it on
- * @param name Property name
- * @param value Property value
- */
-export const own = (
-	data: Record<string, unknown>,
-	name: string,
-	value: unknown,
-) => {
-	if (name === "__proto__")
-		Object.defineProperty(data, name, {
-			value,
-			enumerable: true,
-			writable: true,
-			configurable: true,
-		});
-	else data[name] = value;
-};
+	/**
+	 * Set a property, defining `__proto__` as data since assigning it would
+	 * change the object's prototype.
+	 *
+	 * @param data Object to set it on
+	 * @param name Property name
+	 * @param value Property value
+	 */
+	static own(data: Record<string, unknown>, name: string, value: unknown) {
+		if (name === "__proto__")
+			Object.defineProperty(data, name, {
+				value,
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
+		else data[name] = value;
+	}
 
-/**
- * Add issues to a list, one at a time, since spreading a very long list
- * into `push` overflows the stack.
- *
- * @template I Issue
- * @param issues List to add to
- * @param more Issues to add
- */
-/**
- * @param def Schema definition
- * @returns What the schema checks first, under what refines or changes it:
- * a string, a number, an array. Internal to ovr.
- */
-export const base = (def: Schema.Def) => {
-	while ("inner" in def) def = def.inner.def;
-	return def;
-};
+	/**
+	 * @param def Schema definition
+	 * @returns What the schema checks first, under what refines or changes it:
+	 * a string, a number, an array. Internal to ovr.
+	 */
+	static base(def: Schema.Def) {
+		while ("inner" in def) def = def.inner.def;
+		return def;
+	}
 
-/**
- * @param value Number
- * @param step Step
- * @returns `true` when the number is a multiple of the step. A quotient such
- * as 0.3 / 0.1 is not quite whole in binary, so nearly whole is whole.
- * Internal to ovr.
- */
-export const multiple = (value: number, step: number) => {
-	const steps = value / step;
-	return Math.abs(steps - Math.round(steps)) < 1e-9;
-};
+	/**
+	 * @param value Number
+	 * @param step Step
+	 * @returns `true` when the number is a multiple of the step. A quotient such
+	 * as 0.3 / 0.1 is not quite whole in binary, so nearly whole is whole.
+	 * Internal to ovr.
+	 */
+	static multiple(value: number, step: number) {
+		const steps = value / step;
+		return Math.abs(steps - Math.round(steps)) < 1e-9;
+	}
 
-export const append = <I>(issues: I[], more: readonly I[]) => {
-	for (const issue of more) issues.push(issue);
-};
+	/**
+	 * Add issues to a list, one at a time, since spreading a very long list
+	 * into `push` overflows the stack.
+	 *
+	 * @template I Issue
+	 * @param issues List to add to
+	 * @param more Issues to add
+	 */
+	static append<I>(issues: I[], more: readonly I[]) {
+		for (const issue of more) issues.push(issue);
+	}
 
-/**
- * Convert to a number without rounding. Integers beyond 2^53 were or would
- * be rounded, so they are left as text, which fails a number's validation.
- *
- * @param value Value to convert, such as form text or a driver's `numeric`
- * @returns The number, or the text of an integer too large to be one
- */
-export const exact = (value: unknown) => {
-	const number = Number(value);
+	/**
+	 * Convert to a number without rounding. Integers beyond 2^53 were or would
+	 * be rounded, so they are left as text, which fails a number's validation.
+	 *
+	 * @param value Value to convert, such as form text or a driver's `numeric`
+	 * @returns The number, or the text of an integer too large to be one
+	 */
+	static exact(value: unknown) {
+		const number = Number(value);
 
-	return Number.isInteger(number) && !Number.isSafeInteger(number)
-		? String(value)
-		: number;
-};
+		return Number.isInteger(number) && !Number.isSafeInteger(number)
+			? String(value)
+			: number;
+	}
+}
 
 /** What a compiled parse returns when the value is invalid */
 class Failed {
@@ -471,7 +470,7 @@ export class ShapeUtil {
 		const out: Record<string, unknown> = {};
 
 		for (const name of names) {
-			if (name in shape) own(out, name, shape[name]);
+			if (name in shape) Validation.own(out, name, shape[name]);
 		}
 
 		return out as Pick<S, N>;
@@ -494,7 +493,7 @@ export class ShapeUtil {
 		const out: Record<string, unknown> = {};
 
 		for (const [name, value] of Object.entries(shape)) {
-			if (!remove.has(name)) own(out, name, value);
+			if (!remove.has(name)) Validation.own(out, name, value);
 		}
 
 		return out as Omit<S, N>;
@@ -738,7 +737,9 @@ export class Schema<Output>
 	 * @param _io Side of the description
 	 * @returns Keywords added to the property's JSON Schema
 	 */
-	[annotate](_io: "input" | "output"): Record<string, unknown> | void {}
+	[Validation.annotate](
+		_io: "input" | "output",
+	): Record<string, unknown> | void {}
 
 	/**
 	 * Convert the schema into a JSON Schema document.
@@ -875,7 +876,7 @@ export class Schema<Output>
 
 						if (result instanceof Failed) {
 							// the first failure's list is new, so it is reused
-							if (issues) append(issues, result.issues);
+							if (issues) Validation.append(issues, result.issues);
 							else issues = result.issues;
 						} else {
 							data.push(result);
@@ -908,10 +909,10 @@ export class Schema<Output>
 						path.pop();
 
 						if (result instanceof Failed) {
-							if (issues) append(issues, result.issues);
+							if (issues) Validation.append(issues, result.issues);
 							else issues = result.issues;
 						} else if (result !== undefined) {
-							own(data, name, result);
+							Validation.own(data, name, result);
 						}
 					}
 
@@ -925,7 +926,7 @@ export class Schema<Output>
 										message: "Unexpected key",
 									});
 								} else {
-									own(data, name, next);
+									Validation.own(data, name, next);
 								}
 							}
 						}
@@ -944,7 +945,7 @@ export class Schema<Output>
 						// return as soon as one passes
 						if (!(result instanceof Failed)) return result;
 
-						append(issues, result.issues);
+						Validation.append(issues, result.issues);
 					}
 
 					return new Failed(issues);
@@ -1063,7 +1064,7 @@ export class Schema<Output>
 			case "int":
 				return Number.isSafeInteger;
 			case "step":
-				return (v) => multiple(v, check.value);
+				return (v) => Validation.multiple(v, check.value);
 			case "email":
 				return (v) => Schema.#emailRegex.test(v);
 			case "url":
@@ -1087,7 +1088,7 @@ export class Schema<Output>
 	 * calendar does not have
 	 */
 	#dated(value: string) {
-		if (base(this.def).type !== "date") return;
+		if (Validation.base(this.def).type !== "date") return;
 
 		const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(value) ?? [];
 		// Date.UTC reads years below 100 as 1900 and on
@@ -1108,7 +1109,7 @@ export class Schema<Output>
 	 * number of characters, a number's or an array's stands alone
 	 */
 	#amount(value: number | bigint) {
-		return base(this.def).type === "string"
+		return Validation.base(this.def).type === "string"
 			? `${value} character${Number(value) === 1 ? "" : "s"}`
 			: String(value);
 	}
@@ -1195,9 +1196,9 @@ export class Schema<Output>
 
 				for (const [name, schema] of Object.entries(def.shape)) {
 					const node = Schema.#node(schema, c);
-					const extra = schema[annotate](c.io);
+					const extra = schema[Validation.annotate](c.io);
 
-					own(properties, name, { ...node.schema, ...extra });
+					Validation.own(properties, name, { ...node.schema, ...extra });
 					// a key with a default may be left out
 					if (!node.optional && extra?.default === undefined)
 						required.push(name);
@@ -1261,7 +1262,7 @@ export class Schema<Output>
 			case "preprocess":
 				// any input, or none, may be preprocessed into a valid value, unless
 				// the preprocessor only normalizes, where the input is the value
-				return c.io === "input" && !normalizers.has(def.fn)
+				return c.io === "input" && !Validation.normalizers.has(def.fn)
 					? { schema: {}, optional: true }
 					: Schema.#node(def.inner, c);
 			case "transform":
@@ -1312,7 +1313,9 @@ export class Schema<Output>
 		switch (def.type) {
 			case "preprocess":
 				// a normalizer leaves a valid value as it is
-				return normalizers.has(def.fn) && Schema.#unchanged(def.inner.def);
+				return (
+					Validation.normalizers.has(def.fn) && Schema.#unchanged(def.inner.def)
+				);
 			case "transform":
 			case "json":
 				return false;

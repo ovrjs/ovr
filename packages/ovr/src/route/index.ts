@@ -1,10 +1,9 @@
 import type { Context as View } from "../context/read.js";
 import {
+	Address,
 	type Field,
 	Form as FormSchema,
-	address,
-	forms,
-	query,
+	FormState,
 } from "../form/index.js";
 import { type JSX, jsx } from "../jsx/index.js";
 import type { Middleware } from "../middleware/index.js";
@@ -13,27 +12,30 @@ import type { Trie } from "../trie/index.js";
 import { Checksum, Method, Mime } from "../util/index.js";
 import type { Util } from "../util/index.js";
 
-/** Finishes a route's configuration, `app.use(route)` calls it */
-export const freeze = Symbol("freeze");
+/** Route configuration shared by the router, forms and tools. */
+export class Routing {
+	/** Finishes a route's configuration, `app.use(route)` calls it */
+	static readonly freeze = Symbol("freeze");
 
-/** Internal protocol for an app and its endpoints, whether a route is a tool. */
-export const tooled = Symbol("tooled");
+	/** Internal protocol for an app and its endpoints, whether a route is a tool. */
+	static readonly tooled = Symbol("tooled");
 
-/**
- * Internal protocol for Auth, a route's `<form>` with no page to return to
- * and nothing of a request: its own forms name where they go themselves.
- */
-export const element = Symbol("element");
+	/**
+	 * Internal protocol for Auth, a route's `<form>` with no page to return to
+	 * and nothing of a request: its own forms name where they go themselves.
+	 */
+	static readonly element = Symbol("element");
 
-/**
- * Matches a pattern's parameters, as the router reads them: `:name` up to the
- * next slash, anywhere in a segment, and a final `*`, the wildcard, which
- * has no name. Internal to ovr.
- */
-export const parameters = /:([^/]+?)(?=\/|\*?$)|\*$/g;
+	/**
+	 * Matches a pattern's parameters, as the router reads them: `:name` up to the
+	 * next slash, anywhere in a segment, and a final `*`, the wildcard, which
+	 * has no name. Internal to ovr.
+	 */
+	static readonly parameters = /:([^/]+?)(?=\/|\*?$)|\*$/g;
 
-/** Internal protocol for the MCP endpoint, to read a route's parameter schemas. */
-export const schemas = Symbol("schemas");
+	/** Internal protocol for the MCP endpoint, to read a route's parameter schemas. */
+	static readonly schemas = Symbol("schemas");
+}
 
 /**
  * Helper type to extract the route params (`:slug`) into a record.
@@ -672,7 +674,7 @@ export class Route<
 	}
 
 	/** Schemas that check and convert pattern parameters */
-	get [schemas]() {
+	get [Routing.schemas]() {
 		return this.#paramSchemas;
 	}
 
@@ -705,7 +707,7 @@ export class Route<
 	}
 
 	/** `true` when agents can call the route: it is described, and not HEAD */
-	get [tooled]() {
+	get [Routing.tooled]() {
 		return this.#description !== undefined && this.method !== Method.head;
 	}
 
@@ -748,7 +750,7 @@ export class Route<
 		const name = () => {
 			// described or not, without writing the description: two that
 			// name each other would never finish
-			if (!this[tooled])
+			if (!this[Routing.tooled])
 				throw new TypeError(
 					`${method} ${pattern} has no tool to name: describe it, and a HEAD route never has one`,
 				);
@@ -858,8 +860,8 @@ export class Route<
 		this.#configure("fields");
 		let form = new FormSchema(fields);
 		// a GET form's submission is the URL, so its fields read from it
-		if (this.method === Method.get) form = form[query]();
-		forms.set(this, form);
+		if (this.method === Method.get) form = form[FormState.query]();
+		FormState.forms.set(this, form);
 
 		/**
 		 * @param c Request context of the page the form is on
@@ -873,7 +875,7 @@ export class Route<
 				(id ? c.cookie.get(FormSchema.cookie) : undefined)?.split(".") ?? [];
 
 			return key === id && state !== undefined
-				? { url: c.url, state, sent: address.read(sent) }
+				? { url: c.url, state, sent: Address.read(sent) }
 				: { url: c.url };
 		};
 
@@ -882,7 +884,7 @@ export class Route<
 		 * @returns The form's address, to show only what was sent to it
 		 */
 		const to = (params: unknown) =>
-			address.of(
+			Address.of(
 				new URL(this.url({ params } as never), "http://localhost").pathname,
 			);
 
@@ -943,7 +945,7 @@ export class Route<
 	}
 
 	/** Finish the configuration, when an app mounts the route. */
-	[freeze]() {
+	[Routing.freeze]() {
 		this.#frozen = true;
 	}
 
@@ -978,7 +980,7 @@ export class Route<
 	): Route.Href<Pattern, O> {
 		const params = options?.params as Route.URLParams | undefined;
 		const path = params
-			? this.pattern.replace(parameters, (_, name?: string) =>
+			? this.pattern.replace(Routing.parameters, (_, name?: string) =>
 					name
 						? this.#segment(String(params[name]!), name)
 						: // the wildcard keeps its slashes, each of its segments is encoded
@@ -1073,7 +1075,7 @@ export class Route<
 	 * @param page The page the form is on, if it returns there
 	 * @returns The `<form>`, with nothing of a request
 	 */
-	static [element]<Pattern extends string>(
+	static [Routing.element]<Pattern extends string>(
 		route: Route<Pattern>,
 		props: Parameters<Route.Form<Pattern>>[0],
 		page?: URL,
@@ -1119,7 +1121,7 @@ export class Route<
 			}
 		}
 
-		const tool = route[tooled] ? route.tool : undefined;
+		const tool = route[Routing.tooled] ? route.tool : undefined;
 
 		return jsx("form", {
 			action: route.url({ params, search: query, hash } as Route.URLOptions<

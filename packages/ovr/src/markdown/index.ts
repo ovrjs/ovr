@@ -48,9 +48,6 @@ type Field = {
 	lone?: boolean;
 };
 
-/** Internal protocol for the MCP endpoint, to write a form as its tool's call. */
-export const tools = Symbol("tools");
-
 /** Markdown conversion options */
 export type Options = {
 	/**
@@ -78,7 +75,7 @@ export type Options = {
 	 * input schema can't list, and the fields it takes as an array, which
 	 * the form shows as rows or lines
 	 */
-	readonly [tools]?:
+	readonly [Writer.tools]?:
 		| ((
 				method: string,
 				action: URL,
@@ -94,7 +91,10 @@ export type Options = {
 };
 
 /** Writes Markdown from rendered chunks, one block at a time */
-class Writer {
+export class Writer {
+	/** Allows the MCP endpoint to write a form as a tool call. */
+	static readonly tools = Symbol("tools");
+
 	/** Elements and their contents that are not written */
 	static readonly #skip = new Set([
 		"head",
@@ -449,7 +449,7 @@ class Writer {
 					// a list, or a tool's call on one line, follows what it belongs to
 					Writer.#lists.has(child.tag) ||
 						(child.tag === "form" &&
-							this.#options[tools] &&
+							this.#options[Writer.tools] &&
 							!block.includes("\n"))
 						? list
 						: separator,
@@ -702,9 +702,9 @@ class Writer {
 		const method = (node.attrs.method ?? "GET").toUpperCase();
 		// an unsafe action is described as the page itself
 		const action = this.#url(node.attrs.action ?? "") ?? this.#url("")!;
-		const tool = this.#options[tools]?.(method, action);
+		const tool = this.#options[Writer.tools]?.(method, action);
 		// read through an MCP endpoint, only what the agent can call is a form
-		if (this.#options[tools] && !tool) return "";
+		if (this.#options[Writer.tools] && !tool) return "";
 		const labels = new Map<string, string>();
 		const fields: Field[] = [];
 		const byName = new Map<string, Field>();
@@ -742,7 +742,7 @@ class Writer {
 			const to = attrs.formaction && this.#url(attrs.formaction);
 			if (to) {
 				const by = (attrs.formmethod ?? method).toUpperCase();
-				const other = this.#options[tools]?.(by, to);
+				const other = this.#options[Writer.tools]?.(by, to);
 				line += other
 					? ` (${Writer.#call(other)})`
 					: ` (${Writer.#code(`${by} ${this.#href(to)}`)})`;
@@ -1567,12 +1567,4 @@ export class Blocks {
 	close() {
 		return this.#render.close();
 	}
-}
-
-/**
- * @param text Plain text
- * @returns The text escaped, to write in Markdown as it is
- */
-export function escape(text: string) {
-	return Writer.escape(text);
 }

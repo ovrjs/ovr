@@ -1,7 +1,7 @@
-import { type App, agents, mount } from "../app/index.js";
-import { type Context as ContextType, sessions } from "../context/index.js";
+import { type App, Protocol } from "../app/index.js";
+import { type Context as ContextType, RequestState } from "../context/index.js";
 import type { Context as View } from "../context/read.js";
-import { type Database, references } from "../database/index.js";
+import { type Database, Postgres } from "../database/index.js";
 import { type Field, Form } from "../form/index.js";
 import type { JSX } from "../jsx/index.js";
 import { Limiter } from "../limiter/index.js";
@@ -10,23 +10,26 @@ import type { Middleware } from "../middleware/index.js";
 import type { Route } from "../route/index.js";
 import type { Schema } from "../schema/index.js";
 import type { Table } from "../table/index.js";
-import { Codec, Method, noStore } from "../util/index.js";
+import { Cache, Codec, Method } from "../util/index.js";
 import { COSE } from "./cbor.js";
-import { configure } from "./configure.js";
+import { Handlers } from "./configure.js";
 import { Metadata } from "./metadata.js";
-import { lifetime, oauth } from "./oauth.js";
+import { OAuth } from "./oauth.js";
 import { State } from "./state.js";
 import { Storage } from "./storage.js";
 import { Token } from "./token.js";
 
-/** Connects an agent without the consent page, see `Auth[grant]`. Internal to ovr. */
-export const grant = Symbol("grant");
+/** Authentication services mounted on apps. */
+export class Registry {
+	/** Connects an agent without the consent page, see `Auth[Registry.grant]`. Internal to ovr. */
+	static readonly grant = Symbol("grant");
 
-/**
- * Each app's first `Auth`, by the app's `fetch`. Internal to ovr, for what
- * signs a user in without being given the app's auth.
- */
-export const auths = new WeakMap<App["fetch"], Auth<any, any, any, any>>();
+	/**
+	 * Each app's first `Auth`, by the app's `fetch`. Internal to ovr, for what
+	 * signs a user in without being given the app's auth.
+	 */
+	static readonly auths = new WeakMap<App["fetch"], Auth<any, any, any, any>>();
+}
 
 export namespace Auth {
 	/** Authentication validation issue. */
@@ -326,7 +329,7 @@ export class Auth<
 	 */
 	readonly consent: (c: Auth.Context) => Promise<Auth.Consent | null>;
 	/** Signs agents in for an MCP endpoint given this `auth`, internal to ovr. */
-	readonly [agents]: Mcp.Auth[typeof agents];
+	readonly [Protocol.agents]: Mcp.Auth[typeof Protocol.agents];
 	/** Prepare request-scoped UI in the handler before returning JSX. */
 	readonly forms: (
 		c: Auth.Context,
@@ -369,7 +372,7 @@ export class Auth<
 		)
 			throw new TypeError("Auth secret must contain at least 32 bytes");
 		// the users table Auth's tables reference in this database, for its check
-		const chosen = references.get(options.database) ?? new Map();
+		const chosen = Postgres.references.get(options.database) ?? new Map();
 		for (const table of Storage.owners) {
 			const other = chosen.get(table);
 			if (other && other !== options.users)
@@ -378,7 +381,7 @@ export class Auth<
 				);
 			chosen.set(table, options.users);
 		}
-		references.set(options.database, chosen);
+		Postgres.references.set(options.database, chosen);
 		const storage = Storage.of(options.database);
 		this.#storage = storage;
 		this.#options = {
@@ -392,21 +395,26 @@ export class Auth<
 			challenges: storage.challenges,
 			sessions: storage.sessions,
 		};
-		const service = configure(options, storage, (c) => this.#state(c));
+		const service = Handlers.create(options, storage, (c) => this.#state(c));
 		// resources tokens can be issued for, the MCP endpoints mounted with this auth
 		const resources = new Set<string>();
-		const signin = oauth(options, storage, (c) => this.#state(c), resources);
+		const signin = OAuth.mount(
+			options,
+			storage,
+			(c) => this.#state(c),
+			resources,
+		);
 		this.#routes = service.routes;
 		this.#page = options.page ?? "/login";
 		this.forms = service.forms;
 		this.link = service.link;
 		this.consent = signin.consent;
-		this[agents] = {
+		this[Protocol.agents] = {
 			origin: options.origin,
 			bearer: signin.bearer,
 			// the OAuth endpoints, once per app when several endpoints share them
 			mount: (app, resource) => {
-				if (!auths.has(app.fetch)) auths.set(app.fetch, this);
+				if (!Registry.auths.has(app.fetch)) Registry.auths.set(app.fetch, this);
 				resources.add(resource);
 				if (this.#mounted.has(app.routes)) return [];
 
@@ -429,12 +437,14 @@ export class Auth<
 	 * @param app The app it is mounted on
 	 * @returns Its middleware and endpoints
 	 */
-	[mount](app: App.Mount): ReturnType<App.Service[typeof mount]> {
-		if (!auths.has(app.fetch)) auths.set(app.fetch, this);
+	[Protocol.mount](
+		app: App.Mount,
+	): ReturnType<App.Service[typeof Protocol.mount]> {
+		if (!Registry.auths.has(app.fetch)) Registry.auths.set(app.fetch, this);
 
 		return [
 			(c: ContextType, next: () => Promise<void>) => {
-				c[sessions] = () => this.#state(c).session();
+				c[RequestState.sessions] = () => this.#state(c).session();
 				State.carried(c, this.#options.origin);
 				return next();
 			},
@@ -456,7 +466,7 @@ export class Auth<
 					routes.has(c.route) &&
 					c.url.origin !== this.#options.origin
 				) {
-					noStore(c.res.headers);
+					Cache.noStore(c.res.headers);
 					return c.text("Misdirected Request", 421);
 				}
 				return next();
@@ -615,7 +625,7 @@ export class Auth<
 	 * @param agent The agent's client ID and the name it gives
 	 * @returns An access token
 	 */
-	readonly [grant] = async (
+	readonly [Registry.grant] = async (
 		user: string,
 		resource: string,
 		agent: { id: string; name: string },
@@ -633,13 +643,13 @@ export class Auth<
 		await this.#storage.tokens.set(access, {
 			...row,
 			kind: "access",
-			expiration: now + lifetime.access,
+			expiration: now + OAuth.lifetime.access,
 		});
 		// what lists the agent as connected
 		await this.#storage.tokens.set(Token.random(), {
 			...row,
 			kind: "refresh",
-			expiration: now + lifetime.refresh,
+			expiration: now + OAuth.lifetime.refresh,
 		});
 
 		return access;
@@ -662,7 +672,7 @@ export class Auth<
 			// one connected before names were kept
 			name: row.name || new URL(row.client).host,
 			// a connection lasts a fixed time from its approval
-			connected: row.expiration - lifetime.refresh,
+			connected: row.expiration - OAuth.lifetime.refresh,
 			expires: row.expiration,
 		}));
 	};

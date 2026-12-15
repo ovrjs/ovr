@@ -1,5 +1,5 @@
 import { App } from "../app/index.js";
-import { Database, owned } from "../database/index.js";
+import { Database, Postgres } from "../database/index.js";
 import { Mcp } from "../mcp/index.js";
 import { Route } from "../route/index.js";
 import { Codec } from "../util/index.js";
@@ -28,7 +28,7 @@ const db = new Database(
 	},
 	[Limiter.table],
 );
-await engine.exec(owned.get(Limiter.table)![0]!.sql);
+await engine.exec(Postgres.owned.get(Limiter.table)![0]!.sql);
 
 /** Database whose queries fail, as when Postgres is unavailable. */
 const broken = (failure: Error) =>

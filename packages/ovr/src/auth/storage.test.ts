@@ -1,4 +1,4 @@
-import { Database, owned, references } from "../database/index.js";
+import { Database, Postgres } from "../database/index.js";
 import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Storage } from "./storage.js";
@@ -25,7 +25,7 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 		/** The test's users table, registered for the database as new Auth() does */
 		const accounts = new Table("deletion_users", { id: Schema.string() });
 		const register = () =>
-			references.set(
+			Postgres.references.set(
 				db,
 				new Map(
 					[Storage.credentials, Storage.sessions, Storage.tokens].map(
@@ -42,7 +42,7 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 				max: 12,
 			});
 			await pool.query(`CREATE SCHEMA ${schema}`);
-			await pool.query(owned.get(Storage.tokens)![0]!.sql);
+			await pool.query(Postgres.owned.get(Storage.tokens)![0]!.sql);
 			await pool.query(`
 			CREATE FUNCTION overlap() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
@@ -250,7 +250,7 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 					"ALTER TABLE auth_tokens DROP CONSTRAINT deletion_tokens",
 				);
 				await pool.query("DROP TABLE deletion_users");
-				references.delete(db);
+				Postgres.references.delete(db);
 			}
 		});
 
@@ -334,7 +334,7 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 						"ALTER TABLE auth_tokens DROP CONSTRAINT deletion_tokens",
 					);
 					await pool.query("DROP TABLE deletion_users");
-					references.delete(db);
+					Postgres.references.delete(db);
 				}
 			},
 		);

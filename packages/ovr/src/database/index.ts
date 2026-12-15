@@ -1,4 +1,4 @@
-import { Schema, exact } from "../schema/index.js";
+import { Schema, Validation } from "../schema/index.js";
 import { Column, Table } from "../table/index.js";
 
 export namespace Database {
@@ -485,7 +485,7 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 
 		// integers beyond 2^53 may already be rounded
 		if (base.type === "number")
-			return (value) => (numeric(value) ? exact(value) : value);
+			return (value) => (numeric(value) ? Validation.exact(value) : value);
 
 		// values to choose from, such as a version or a priority
 		if (base.type !== "literal" && base.type !== "enum") return;
@@ -497,7 +497,7 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 		return (value) => {
 			if (!numeric(value) || allowed.includes(value)) return value;
 
-			const number = exact(value);
+			const number = Validation.exact(value);
 			if (allowed.includes(number)) return number;
 
 			// a number beyond 2^53 was already rounded by the driver, so it may
@@ -560,37 +560,46 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 	}
 }
 
-/**
- * @param error Caught error
- * @returns SQLSTATE of a Postgres error, pg puts it in `code` and Bun in `errno`
- */
-export const state = (error: unknown) => {
-	const { code, errno } = (error ?? {}) as { code?: unknown; errno?: unknown };
+/** Postgres errors and table relationships shared by database consumers. */
+export class Postgres {
+	/**
+	 * @param error Caught error
+	 * @returns SQLSTATE of a Postgres error, pg puts it in `code` and Bun in `errno`
+	 */
+	static state(error: unknown) {
+		const { code, errno } = (error ?? {}) as {
+			code?: unknown;
+			errno?: unknown;
+		};
 
-	return typeof code === "string" && code.length === 5 ? code : errno;
-};
+		return typeof code === "string" && code.length === 5 ? code : errno;
+	}
 
-/**
- * Migrations a library's tables bring, by table. Tables of one library share
- * one list, applied by `database.migrate` in the order it lists them, before the application's.
- */
-export const owned = new WeakMap<Table.Any, readonly Database.Migration[]>();
+	/**
+	 * Migrations a library's tables bring, by table. Tables of one library share
+	 * one list, applied by `database.migrate` in the order it lists them, before the application's.
+	 */
+	static readonly owned = new WeakMap<
+		Table.Any,
+		readonly Database.Migration[]
+	>();
 
-/**
- * Columns of a library's tables that must reference the `id` of a table the
- * application chooses, with `ON DELETE CASCADE`, and the library that chooses
- * it, for `database.check`.
- */
-export const referenced = new WeakMap<
-	Table.Any,
-	{ readonly column: string; readonly by: string }
->();
+	/**
+	 * Columns of a library's tables that must reference the `id` of a table the
+	 * application chooses, with `ON DELETE CASCADE`, and the library that chooses
+	 * it, for `database.check`.
+	 */
+	static readonly referenced = new WeakMap<
+		Table.Any,
+		{ readonly column: string; readonly by: string }
+	>();
 
-/**
- * The table each such column references, per database, set by the library
- * when it is configured with that database.
- */
-export const references = new WeakMap<object, Map<Table.Any, Table.Any>>();
+	/**
+	 * The table each such column references, per database, set by the library
+	 * when it is configured with that database.
+	 */
+	static readonly references = new WeakMap<object, Map<Table.Any, Table.Any>>();
+}
 
 /**
  * Database members, tables are added by name.
@@ -696,7 +705,7 @@ class Base<T extends readonly Table.Any[]> {
 					return await query;
 				} catch (error) {
 					// queries after an aborted statement fail too, keep the cause
-					if (state(error) !== "25P02") failure = error;
+					if (Postgres.state(error) !== "25P02") failure = error;
 
 					throw error;
 				} finally {
@@ -749,7 +758,7 @@ class Base<T extends readonly Table.Any[]> {
 	readonly migrate = async (migrations: readonly Database.Migration[]) => {
 		// each library's migrations, in the order their tables are listed, then yours
 		const groups = [
-			...new Set(this.#tables.map((table) => owned.get(table))),
+			...new Set(this.#tables.map((table) => Postgres.owned.get(table))),
 		].filter((group) => group !== undefined);
 		groups.push(migrations);
 
@@ -826,7 +835,7 @@ class Base<T extends readonly Table.Any[]> {
 						(error: unknown) => {
 							const { message } = (error ?? {}) as { message?: unknown };
 							if (
-								state(error) === "0A000" &&
+								Postgres.state(error) === "0A000" &&
 								typeof message === "string" &&
 								message.includes("transaction commands")
 							)
@@ -948,7 +957,7 @@ class Base<T extends readonly Table.Any[]> {
 					);
 			}
 
-			const reference = referenced.get(table);
+			const reference = Postgres.referenced.get(table);
 			if (reference)
 				differences.push(
 					...(await this.#reference(table, regclass, reference)),
@@ -973,7 +982,7 @@ class Base<T extends readonly Table.Any[]> {
 		reference: { readonly column: string; readonly by: string },
 	) {
 		const label = `${table.name}.${reference.column}`;
-		const target = references.get(this)?.get(table);
+		const target = Postgres.references.get(this)?.get(table);
 		if (!target)
 			return [
 				`${label}: create ${reference.by} with this database before checking it, so it knows the table ${table.name} references`,
@@ -1238,7 +1247,7 @@ class Base<T extends readonly Table.Any[]> {
 
 		// SQLSTATE unique_violation
 		return (
-			state(error) === "23505" &&
+			Postgres.state(error) === "23505" &&
 			(constraint === undefined || name === constraint)
 		);
 	}

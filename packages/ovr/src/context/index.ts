@@ -1,14 +1,12 @@
 import type { App } from "../app/index.js";
 import { Cookie, type Cookie as CookieType } from "../cookie/index.js";
 import {
+	Address,
 	type Field,
 	Form as FormSchema,
-	address,
-	forms,
-	kept,
-	submitted,
+	FormState,
 } from "../form/index.js";
-import { type Options, tools } from "../markdown/index.js";
+import { type Options, Writer } from "../markdown/index.js";
 import type { Middleware } from "../middleware/index.js";
 import { Multipart } from "../multipart/index.js";
 import { Render } from "../render/index.js";
@@ -16,20 +14,23 @@ import { Route } from "../route/index.js";
 import { Schema } from "../schema/index.js";
 import { Checksum, Header, Method, Mime, type Util } from "../util/index.js";
 
-/** Requests an agent makes through an MCP tool, with the session its token authorizes */
-export const agent = new WeakMap<
-	Request,
-	{
-		readonly session?: unknown;
-		/** The fields the tool call gave, which are all it updates */
-		readonly sent?: ReadonlySet<string>;
-		/** The tool a form submits to and its arguments, so a page points to it */
-		readonly tool?: Options[typeof tools];
-	}
->();
+/** Session and tool information associated with a request. */
+export class RequestState {
+	/** Requests an agent makes through an MCP tool, with the session its token authorizes */
+	static readonly agent = new WeakMap<
+		Request,
+		{
+			readonly session?: unknown;
+			/** The fields the tool call gave, which are all it updates */
+			readonly sent?: ReadonlySet<string>;
+			/** The tool a form submits to and its arguments, so a page points to it */
+			readonly tool?: Options[typeof Writer.tools];
+		}
+	>();
 
-/** Key of a memoized function's result, among those of its next arguments */
-const returned = Symbol("returned");
+	/** Reads a request's session, set by a mounted `Auth` */
+	static readonly sessions = Symbol("sessions");
+}
 
 /** A memoized function's results: by each argument in turn, then `returned` */
 type Results = Map<unknown, unknown>;
@@ -57,9 +58,6 @@ class PreparedResponse {
 	 */
 	headers = new Headers();
 }
-
-/** Reads a request's session, set by a mounted `Auth` */
-export const sessions = Symbol("sessions");
 
 export namespace Context {
 	export namespace Cookie {
@@ -138,6 +136,9 @@ export class Context<
 	// any, so middleware written on its own fits a route with fields
 	Shape extends Field.Shape = any,
 > {
+	/** Key of a memoized function's result, among those of its next arguments */
+	static readonly #returned = Symbol("returned");
+
 	/**
 	 * Incoming `Request` to the server.
 	 *
@@ -193,7 +194,7 @@ export class Context<
 	#rejected: (() => Promise<void>) | undefined;
 
 	/** Session reader, set by `app.use(auth)` */
-	[sessions]?: () => Promise<Context.Session | null>;
+	declare [RequestState.sessions]?: () => Promise<Context.Session | null>;
 
 	/**
 	 * Creates a new `Context` with the current `Request`.
@@ -206,7 +207,7 @@ export class Context<
 		this.req = req;
 		this.ip = ip;
 		this.url = new URL(req.url);
-		this.mcp = agent.has(req);
+		this.mcp = RequestState.agent.has(req);
 		this.#options = options;
 	}
 
@@ -391,9 +392,10 @@ export class Context<
 	 * @returns The session, or `null`
 	 */
 	session() {
-		if (!this[sessions])
+		const read = this[RequestState.sessions];
+		if (!read)
 			throw new TypeError("Mount Auth with app.use(auth) to read sessions");
-		return this[sessions]();
+		return read();
 	}
 
 	/**
@@ -435,9 +437,10 @@ export class Context<
 					results = next;
 				}
 
-				if (!results.has(returned)) results.set(returned, fn(...args));
+				if (!results.has(Context.#returned))
+					results.set(Context.#returned, fn(...args));
 
-				return results.get(returned) as R;
+				return results.get(Context.#returned) as R;
 			};
 
 			(this.#memos ??= new Map()).set(fn, memoized);
@@ -458,7 +461,7 @@ export class Context<
 			// GET and HEAD carry their fields in the URL, every other method in its body
 			const post =
 				this.req.method !== Method.get && this.req.method !== Method.head;
-			const form = this.route && forms.get(this.route);
+			const form = this.route && FormState.forms.get(this.route);
 
 			if (!form) return null as Context.Result<Shape>;
 
@@ -475,7 +478,7 @@ export class Context<
 						})
 					: this.url.searchParams,
 				[],
-				agent.get(this.req)?.sent,
+				RequestState.agent.get(this.req)?.sent,
 			);
 
 			return (
@@ -535,7 +538,7 @@ export class Context<
 	 * As the response is sent, without issues to answer
 	 */
 	reject(messages: Field.Parse.Messages<Shape> = {}) {
-		const form = this.route && forms.get(this.route);
+		const form = this.route && FormState.forms.get(this.route);
 		if (!form) throw new TypeError("c.reject() answers a route with fields");
 		if (this.req.method === Method.get || this.req.method === Method.head)
 			throw new TypeError(
@@ -597,14 +600,19 @@ export class Context<
 			const { result, issues } = await found();
 			const state = await form.state(
 				issues,
-				result.issues ? result.values : submitted.get(result)?.(),
+				result.issues ? result.values : FormState.submitted.get(result)?.(),
 			);
 			if (state !== undefined)
 				// with the form it was sent to, the only one that shows it
 				this.cookie.set(
 					FormSchema.cookie,
-					`${id}.${address.write(this.url.pathname)}.${state}`,
-					{ maxAge: kept, httpOnly: true, sameSite: "Strict", secure: true },
+					`${id}.${Address.write(this.url.pathname)}.${state}`,
+					{
+						maxAge: FormState.kept,
+						httpOnly: true,
+						sameSite: "Strict",
+						secure: true,
+					},
 				);
 		};
 	}
@@ -654,7 +662,10 @@ export class Context<
 						? null
 						: new Render(
 								{ markdown: r },
-								{ context: this, [tools]: agent.get(this.req)?.tool },
+								{
+									context: this,
+									[Writer.tools]: RequestState.agent.get(this.req)?.tool,
+								},
 							).stream();
 					res.headers.set(Header.name.type, Header.utf8(Mime.type.md));
 					return;

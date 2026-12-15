@@ -1,6 +1,5 @@
 import type { Context as View } from "../context/read.js";
 import type { JSX } from "../jsx/index.js";
-import { Codec, Size } from "../util/index.js";
 
 /** Chunk of a rendered element: text, or markup */
 export class Chunk {
@@ -25,7 +24,7 @@ export class Chunk {
 	 * @returns Safe markup to render
 	 */
 	toString(): string {
-		return this.raw ? this.value : escape(this.value);
+		return this.raw ? this.value : Markup.escape(this.value);
 	}
 }
 
@@ -34,6 +33,23 @@ export class Chunk {
  * name and props, so the render can also be written as Markdown.
  */
 export class Tag extends Chunk {
+	/** An attribute name, which cannot end its tag or start another attribute */
+	static readonly #attributeName = /^[^\s\p{Cc}"'<>/=]+$/u;
+
+	/** Attributes whose URL a browser follows or loads */
+	static readonly #urls = new Set([
+		"href",
+		"src",
+		"action",
+		"formaction",
+		"data",
+		"xlink:href",
+	]);
+
+	/** A `javascript:` URL, as a browser reads one, with the characters it skips */
+	static readonly #script =
+		/^[\0-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i;
+
 	/** Tag name */
 	readonly name: string;
 
@@ -67,7 +83,7 @@ export class Tag extends Chunk {
 			// more memory efficient to skip children instead of destructuring and
 			// using ...rest. A name that would break the tag, such as a key of an
 			// object from a user spread into props, is left out
-			if (key === "children" || !attributeName.test(key)) continue;
+			if (key === "children" || !Tag.#attributeName.test(key)) continue;
 
 			const value = props[key];
 
@@ -78,10 +94,10 @@ export class Tag extends Chunk {
 				// a link that runs script, such as a website a user gave, is left out
 				if (!(
 					value.includes(":") &&
-					urls.has(key.toLowerCase()) &&
-					script.test(value)
+					Tag.#urls.has(key.toLowerCase()) &&
+					Tag.#script.test(value)
 				))
-					opening += ` ${key}="${escape(value, true)}"`;
+					opening += ` ${key}="${Markup.escape(value, true)}"`;
 			} else if (typeof value === "number" || typeof value === "bigint") {
 				opening += ` ${key}="${value}"`;
 			}
@@ -115,7 +131,7 @@ export class Leaf extends Tag {
 	}
 
 	override toString() {
-		return `${super.toString()}${escape(this.text)}</${this.name}>`;
+		return `${super.toString()}${Markup.escape(this.text)}</${this.name}>`;
 	}
 }
 
@@ -159,50 +175,36 @@ export class Group extends Chunk {
 	}
 }
 
-/** End tags by name, shared by every render */
-const ends = new Map<string, Tag>();
+/** Tag names and closing tags shared by both renderers. */
+class Tags {
+	/** End tags by name, shared by every render */
+	static readonly ends = new Map<string, Tag>();
 
-/** A tag name, which cannot end its tag or start a comment */
-const tagName = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
+	/** A tag name, which cannot end its tag or start a comment */
+	static readonly tagName = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
 
-/** An attribute name, which cannot end its tag or start another attribute */
-const attributeName = /^[^\s\p{Cc}"'<>/=]+$/u;
-
-/** Attributes whose URL a browser follows or loads */
-const urls = new Set([
-	"href",
-	"src",
-	"action",
-	"formaction",
-	"data",
-	"xlink:href",
-]);
-
-/** A `javascript:` URL, as a browser reads one, with the characters it skips */
-const script =
-	/^[\0-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i;
-
-/**
- * HTML tags that do not require a closing tag.
- *
- * [MDN Reference](https://developer.mozilla.org/en-US/docs/Glossary/Void_element#self-closing_tags)
- */
-const voids = new Set([
-	"area",
-	"base",
-	"br",
-	"col",
-	"embed",
-	"hr",
-	"img",
-	"input",
-	"link",
-	"meta",
-	"source",
-	"track",
-	"wbr",
-	"xml",
-]);
+	/**
+	 * HTML tags that do not require a closing tag.
+	 *
+	 * [MDN Reference](https://developer.mozilla.org/en-US/docs/Glossary/Void_element#self-closing_tags)
+	 */
+	static readonly voids = new Set([
+		"area",
+		"base",
+		"br",
+		"col",
+		"embed",
+		"hr",
+		"img",
+		"input",
+		"link",
+		"meta",
+		"source",
+		"track",
+		"wbr",
+		"xml",
+	]);
+}
 
 /**
  * Element created by `jsx`, internal to ovr. A render reads its tag and props
@@ -299,8 +301,26 @@ export class Element implements AsyncGenerator<Chunk, void, unknown> {
  */
 type Component = (props: any, c: View<any>) => JSX.Element;
 
-/** Internal protocol for a render, to read the element it renders. */
-export const source = Symbol("source");
+/** Shared operations for rendering markup. */
+export class Markup {
+	/** Internal protocol for a render, to read the element it renders. */
+	static readonly source = Symbol("source");
+
+	/**
+	 * Escapes text for markup.
+	 *
+	 * @param text Text to escape
+	 * @param attr Set to `true` if the value is an attribute, otherwise it is content
+	 * @returns Escaped text
+	 */
+	static escape(text: string, attr?: boolean) {
+		// most text has nothing to escape, which `includes` finds fastest
+		if (text.includes("&")) text = text.replaceAll("&", "&amp;");
+		if (text.includes("<")) text = text.replaceAll("<", "&lt;");
+		if (attr && text.includes('"')) text = text.replaceAll('"', "&quot;");
+		return text;
+	}
+}
 
 /** One step of a render: a chunk, a wait before the next step, or nothing once it is done */
 export type Step = Chunk | Promise<unknown> | undefined;
@@ -422,17 +442,17 @@ export class Renderer {
 						// if children and a void element, render it like normal
 						// to account for cases like XML <link>content</link>
 						// assumes the user knows what they are doing
-						const closed = props.children == null && voids.has(tag);
+						const closed = props.children == null && Tags.voids.has(tag);
 
 						if (!closed) {
 							// end tags have no props, so one of each is shared
-							let end = ends.get(tag);
+							let end = Tags.ends.get(tag);
 							if (!end) {
 								// checked once for each name, as its end tag is made
-								if (!tagName.test(tag))
+								if (!Tags.tagName.test(tag))
 									throw new TypeError(`Invalid tag name: ${tag}`);
 								end = new Tag(tag);
-								if (ends.size < 1024) ends.set(tag, end);
+								if (Tags.ends.size < 1024) Tags.ends.set(tag, end);
 							}
 
 							// text alone, the most common child, is one chunk with its tags
@@ -448,10 +468,10 @@ export class Renderer {
 						return new Tag(tag, props, closed);
 					}
 
-					if (source in element) {
+					if (Markup.source in element) {
 						// a render as a child: its element, which its strings would
 						// be escaped as text
-						this.#element = element[source];
+						this.#element = element[Markup.source];
 						this.#next = 1;
 						continue;
 					}
@@ -635,14 +655,14 @@ class Parallel {
 				const { tag, props } = element;
 				const { children } = props;
 
-				if (children == null && voids.has(tag) && element.take()) {
+				if (children == null && Tags.voids.has(tag) && element.take()) {
 					this.#children.push(new Tag(tag, props, true));
 					continue;
 				}
 
 				if (
 					(typeof children === "string" || typeof children === "number") &&
-					ends.has(tag) &&
+					Tags.ends.has(tag) &&
 					element.take()
 				) {
 					this.#children.push(new Leaf(tag, props, children));
@@ -826,104 +846,4 @@ class Parallel {
 
 		this.#wake();
 	}
-}
-
-/**
- * A render piped into a `ReadableStream`, internal to ovr.
- *
- * @param render Render of markup, or of text such as Markdown
- * @returns `ReadableStream` of what it renders
- */
-export const readable = (render: {
-	step(): Chunk | string | Promise<unknown> | undefined;
-	close(): Promise<unknown>;
-}) => {
-	// `highWaterMark` defaults to 1
-	// https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream/ReadableStream#highwatermark
-	// setting this ensures at least a small buffer is maintained if the
-	// underlying server does not have its own high water mark set
-	// https://blog.cloudflare.com/unpacking-cloudflare-workers-cpu-performance-benchmarks/#inefficient-streams-adapters
-	// in Node, the default is 16kb, so this stacks another 2kb in front
-	// https://nodejs.org/api/http.html#outgoingmessagewritablehighwatermark
-	const highWaterMark = 2 * Size.kb;
-
-	/** Wait a pull left for the next one, since it had text to send first */
-	let wait: Promise<unknown> | undefined;
-
-	/** Cancelled, so a pull that was waiting does not render more */
-	let cancelled = false;
-
-	return new ReadableStream<Uint8Array>(
-		{
-			// enables zero-copy transfer from underlying source when queue is empty
-			// https://developer.mozilla.org/en-US/docs/Web/API/Streams_API/Using_readable_byte_streams#overview
-			type: "bytes",
-			// `pull` ensures backpressure and cancelled requests stop the render
-			async pull(c) {
-				let text = "";
-				let result: ReturnType<typeof render.step>;
-
-				try {
-					if (wait) {
-						const last = wait;
-						wait = undefined;
-						await last;
-					}
-
-					// the stream pulls until its queue is full, and each chunk it is
-					// given costs far more than rendering one. So what is rendered
-					// without waiting is sent together, up to as much as the stream
-					// would have pulled
-					while (!cancelled && (result = render.step())) {
-						if (!(result instanceof Promise)) {
-							text += result.toString();
-							if (text.length >= highWaterMark) break;
-						} else if (text) {
-							// send what is rendered before waiting for more
-							wait = result;
-							// handled when it is awaited, by the next pull or the close
-							result.catch(() => {});
-							break;
-						} else await result;
-					}
-				} catch (error) {
-					await render.close();
-					throw error;
-				}
-
-				if (cancelled) return;
-
-				if (text) {
-					c.enqueue(
-						// need to encode for Node (ex: during prerendering) or it will error
-						// doesn't seem to be needed for browsers
-						// faster than piping through a `TextEncoderStream`
-						Codec.encode(text),
-					);
-				}
-
-				if (!result) c.close();
-			},
-			async cancel() {
-				cancelled = true;
-				await render.close();
-			},
-		},
-		{ highWaterMark },
-	);
-};
-
-/**
- * Escapes text for markup.
- *
- * @param text Text to escape
- * @param attr Set to `true` if the value is an attribute, otherwise it is content
- * @returns Escaped text
- */
-export function escape(text: string, attr?: boolean) {
-	// most text has nothing to escape, which `includes` finds fastest
-	if (text.includes("&")) text = text.replaceAll("&", "&amp;");
-	if (text.includes("<")) text = text.replaceAll("<", "&lt;");
-	if (attr && text.includes('"')) text = text.replaceAll('"', "&quot;");
-	return text;
 }

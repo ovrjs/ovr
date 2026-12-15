@@ -1,55 +1,53 @@
 import type { Context as View } from "../context/read.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
 import { Multipart } from "../multipart/index.js";
-import {
-	Schema,
-	ShapeUtil,
-	annotate,
-	append,
-	base,
-	exact,
-	multiple,
-	normalizers,
-	own,
-} from "../schema/index.js";
+import { Schema, ShapeUtil, Validation } from "../schema/index.js";
 import { Checksum, Codec, Prose, type Util } from "../util/index.js";
-import { pack, unpack } from "./pack.js";
+import { Compression } from "./pack.js";
 
-/** Internal protocol for a GET route, to make the form its fields render. */
-export const query = Symbol("query");
+/** Form metadata shared by routes and request handlers. */
+export class FormState {
+	/** Internal protocol for a GET route, to make the form its fields render. */
+	static readonly query = Symbol("query");
 
-/** Internal protocol for Auth, the message a `taken()` field shows */
-export const taken = Symbol("taken");
+	/** Internal protocol for Auth, the message a `taken()` field shows */
+	static readonly taken = Symbol("taken");
 
-/** A field's components and render, which a route's form reads */
-const component = Symbol("component");
-const render = Symbol("render");
+	/** A field's components and render, which a route's form reads */
+	static readonly component = Symbol("component");
 
-/**
- * Each route's form, kept apart from the route so its parsing is not part of
- * the route's API.
- */
-export const forms = new WeakMap<object, Form<any>>();
+	static readonly render = Symbol("render");
 
-/**
- * The values a valid parse was sent, for `c.reject()` to keep with its
- * messages: read only then, so a form that is not rejected does no more work
- */
-export const submitted = new WeakMap<object, () => Field.Value.Map>();
+	/**
+	 * Each route's form, kept apart from the route so its parsing is not part of
+	 * the route's API.
+	 */
+	static readonly forms = new WeakMap<object, Form<any>>();
 
-/**
- * Most characters of a form's state once it is compressed, which a cookie
- * holds: a browser takes about 4 KB of one, its name and attributes too.
- * Outside the class, since a static that reads another module is a side
- * effect, which keeps `Form` in bundles that only use `Field`.
- */
-const maxStateChars = 3800;
+	/**
+	 * The values a valid parse was sent, for `c.reject()` to keep with its
+	 * messages: read only then, so a form that is not rejected does no more work
+	 */
+	static readonly submitted = new WeakMap<object, () => Field.Value.Map>();
 
-/**
- * Seconds a refused submission is kept to show again: long enough to fix it
- * and send it back, and not much longer. Internal to ovr.
- */
-export const kept = 60 * 60;
+	/**
+	 * Seconds a refused submission is kept to show again: long enough to fix it
+	 * and send it back, and not much longer. Internal to ovr.
+	 */
+	static readonly kept = 60 * 60;
+
+	/**
+	 * Most characters of a form's state once it is compressed, which a cookie
+	 * holds: a browser takes about 4 KB of one, its name and attributes too.
+	 */
+	static readonly maxStateChars = 3800;
+
+	/**
+	 * Most characters of state before it is compressed: text is about a third of
+	 * its length compressed, so more than this could never fit, and is not tried.
+	 */
+	static readonly maxStateText = FormState.maxStateChars * 6;
+}
 
 /**
  * A form's address: the path it submits to, whatever its trailing slash. A
@@ -57,39 +55,35 @@ export const kept = 60 * 60;
  * it, and not another on the page with the same fields, such as another
  * row's.
  */
-export const address = {
+export class Address {
 	/**
 	 * @param pathname Path of the form's action, or of the request sent to it
 	 * @returns The address
 	 */
-	of: (pathname: string) =>
-		pathname.length > 1 && pathname.endsWith("/")
+	static of(pathname: string) {
+		return pathname.length > 1 && pathname.endsWith("/")
 			? pathname.slice(0, -1)
-			: pathname,
+			: pathname;
+	}
 
 	/**
 	 * @param pathname Path of the request
 	 * @returns Its address, to keep in a cookie
 	 */
-	write: (pathname: string) =>
-		Codec.Base64Url.encode(Codec.encode(address.of(pathname))),
+	static write(pathname: string) {
+		return Codec.Base64Url.encode(Codec.encode(Address.of(pathname)));
+	}
 
 	/**
 	 * @param text Address from a cookie, which anyone can write
 	 * @returns The address, if it is one
 	 */
-	read(text: string | undefined) {
+	static read(text: string | undefined) {
 		try {
 			if (text !== undefined) return Codec.decode(Codec.Base64Url.decode(text));
 		} catch {}
-	},
-};
-
-/**
- * Most characters of state before it is compressed: text is about a third of
- * its length compressed, so more than this could never fit, and is not tried.
- */
-const maxStateText = maxStateChars * 6;
+	}
+}
 
 /**
  * Form schema with JSX rendering capabilities.
@@ -192,7 +186,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	}
 
 	/** @returns The form for a GET route, whose submission is the page's URL */
-	[query]() {
+	[FormState.query]() {
 		const form = new Form(this.shape);
 		form.#query = true;
 		return form;
@@ -231,13 +225,13 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 		return value.map((row: unknown) => {
 			// a place is kept, so the items after it stay where they were
-			if (field(item)) return cell(item, row) ?? "";
+			if (Fields.is(item)) return cell(item, row) ?? "";
 
 			const cells: Record<string, Field.Value.Cell> = {};
 			if (row && typeof row === "object") {
 				for (const key of Object.keys(item)) {
 					const value = cell(item[key]!, (row as Record<string, unknown>)[key]);
-					if (value !== undefined) own(cells, key, value);
+					if (value !== undefined) Validation.own(cells, key, value);
 				}
 			}
 			return cells;
@@ -290,7 +284,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 											? value.slice(0, FieldSchema.most(field))
 											: value,
 									);
-						if (items) own(sanitized, name, items);
+						if (items) Validation.own(sanitized, name, items);
 						continue;
 					}
 
@@ -299,9 +293,10 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 					if (
 						!result.issues &&
 						// a value that could not fit the state alone is not kept
-						(!limit || JSON.stringify(result.data).length <= maxStateText)
+						(!limit ||
+							JSON.stringify(result.data).length <= FormState.maxStateText)
 					) {
-						own(sanitized, name, result.data);
+						Validation.own(sanitized, name, result.data);
 					}
 				}
 			}
@@ -335,7 +330,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				// the field as people know it, by its column's heading
 				const { item } = this.shape[name as ShapeUtil.Name<Shape>]!;
 				const cell =
-					typeof key === "string" && !field(item) && Object.hasOwn(item!, key)
+					typeof key === "string" &&
+					!Fields.is(item) &&
+					Object.hasOwn(item!, key)
 						? `, ${FieldSchema.named(item![key]!, key)}`
 						: "";
 
@@ -398,7 +395,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			};
 
 			over[name] = kept.map((row) => {
-				if (field(item))
+				if (Fields.is(item))
 					return item.type === "hidden" ? (hidden(row, "") ?? "") : row;
 				if (!row || typeof row !== "object") return row;
 
@@ -407,7 +404,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 					if (item[key]!.type !== "hidden") continue;
 					const value = hidden(row, key);
 					if (value === undefined) delete cells[key];
-					else own(cells, key, value);
+					else Validation.own(cells, key, value);
 				}
 				return cells;
 			}) as Field.Value.Map[string];
@@ -456,7 +453,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 							name,
 						);
 
-						if (value != null) own(data, name, value);
+						if (value != null) Validation.own(data, name, value);
 					}
 
 					return data;
@@ -475,8 +472,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		}
 
 		const bytes =
-			state && state.length <= maxStateChars
-				? await unpack(state, maxStateText * 3)
+			state && state.length <= FormState.maxStateChars
+				? await Compression.unpack(state, FormState.maxStateText * 3)
 				: undefined;
 		if (!bytes) return;
 
@@ -499,7 +496,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 						).optional(),
 						values: Schema.object(
 							this.names.reduce<Schema.Object.Shape>((shape, name) => {
-								own(
+								Validation.own(
 									shape,
 									name,
 									// a list's items are checked as they are sanitized
@@ -546,11 +543,11 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			} satisfies Field.State);
 			// only what could fit is compressed
 			const packed =
-				text.length <= maxStateText
-					? await pack(Codec.encode(text))
+				text.length <= FormState.maxStateText
+					? await Compression.pack(Codec.encode(text))
 					: undefined;
 
-			if (packed !== undefined && packed.length <= maxStateChars) {
+			if (packed !== undefined && packed.length <= FormState.maxStateChars) {
 				state = packed;
 				break;
 			}
@@ -620,7 +617,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				// a browser sends one file, or as many as `max()`
 				if (
 					count >
-					(base(field.def).type === "array" ? FieldSchema.most(field) : 1)
+					(Validation.base(field.def).type === "array"
+						? FieldSchema.most(field)
+						: 1)
 				)
 					throw new Multipart.Limit("Too Many Files");
 
@@ -643,7 +642,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 							const problems = streamed(part);
 							if (problems === null) continue;
 							if (problems) {
-								append(issues, problems);
+								Validation.append(issues, problems);
 								continue;
 							}
 
@@ -685,7 +684,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				for (const [name, field] of Object.entries(this.shape))
 					if (field.streaming && !chosen.has(name)) {
 						const result = field.parse(undefined, [...path, name]);
-						if (result.issues) append(issues, result.issues);
+						if (result.issues) Validation.append(issues, result.issues);
 					}
 		}
 
@@ -695,18 +694,18 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 				const result = field.parse(value, [...path, name]);
 
 				if (result.issues) {
-					append(issues, result.issues);
+					Validation.append(issues, result.issues);
 				} else if (result.data !== undefined) {
-					own(data, name, result.data);
+					Validation.own(data, name, result.data);
 				}
 
 				// what the request sets: a field sent empty is cleared, and one
 				// not sent keeps its value
 				if (sent ? sent.has(name) : FieldSchema.sent(field, form, name))
-					own(updates, name, result.data ?? null);
+					Validation.own(updates, name, result.data ?? null);
 
 				// a cleared field is recorded empty, so it overrides initial values
-				own(values, name, value ?? "");
+				Validation.own(values, name, value ?? "");
 			}
 		}
 
@@ -723,7 +722,10 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 			updates: updates as Field.Parse.Updates<Shape>,
 			stream,
 		};
-		submitted.set(result, () => this.#sanitize(values) as Field.Value.Map);
+		FormState.submitted.set(
+			result,
+			() => this.#sanitize(values) as Field.Value.Map,
+		);
 
 		return result;
 	};
@@ -742,7 +744,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	) {
 		if (field.type !== "file") return;
 		if (!part.filename) return null;
-		const def = base(field.def);
+		const def = Validation.base(field.def);
 		// each file of `multiple()` is checked as one, and counted as it
 		// arrives
 		return (def.type === "array" ? def.item : field).parse(
@@ -813,13 +815,14 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		const state = scope ? { id: this.#id, ...shown, scope } : shown;
 
 		return {
-			Field: (props) => this.shape[props.name][render]({ ...props, state }),
+			Field: (props) =>
+				this.shape[props.name][FormState.render]({ ...props, state }),
 			Fields: (props = {}) =>
 				this.names.map((name) =>
-					this.shape[name]![render]({ ...props, name, state }),
+					this.shape[name]![FormState.render]({ ...props, name, state }),
 				),
 			component: (props) =>
-				this.shape[props.name][component]({ ...props, state }),
+				this.shape[props.name][FormState.component]({ ...props, state }),
 			issues: state?.issues,
 			values: state?.values,
 		};
@@ -905,32 +908,36 @@ export namespace Form {
 	};
 }
 
-/** Default message for a required field */
-const required = "Required field";
+/** Reading submitted controls and reporting missing values. */
+class Input {
+	/** Default message for a required field */
+	static readonly required = "Required field";
 
-/** Default message for a choice that is not one of the options */
-const choose = "Select an option";
+	/** Default message for a choice that is not one of the options */
+	static readonly choose = "Select an option";
 
-/** Default message for a number field sent a value that is not a number */
-const numeric = "Enter a number";
+	/** Default message for a number field sent a value that is not a number */
+	static readonly numeric = "Enter a number";
 
-/**
- * @param value Form data entry
- * @returns `true` for a file a person chose, a browser sends an empty one otherwise
- */
-const chosenFile = (value: FormDataEntryValue | null): value is File =>
-	value instanceof File && (value.name !== "" || value.size > 0);
+	/**
+	 * @param value Form data entry
+	 * @returns `true` for a file a person chose, a browser sends an empty one otherwise
+	 */
+	static chosenFile(value: FormDataEntryValue | null): value is File {
+		return value instanceof File && (value.name !== "" || value.size > 0);
+	}
 
-/**
- * @param data Form data
- * @param name HTML name attribute
- * @returns Every value of the name, or `undefined` when there is none
- */
-const readMany = (data: FormData | URLSearchParams, name: string) => {
-	const value = data.getAll(name);
+	/**
+	 * @param data Form data
+	 * @param name HTML name attribute
+	 * @returns Every value of the name, or `undefined` when there is none
+	 */
+	static readMany(data: FormData | URLSearchParams, name: string) {
+		const value = data.getAll(name);
 
-	return value.length ? value : undefined;
-};
+		return value.length ? value : undefined;
+	}
+}
 
 /**
  * Represents a form field with parsing logic and rendering metadata.
@@ -1139,7 +1146,7 @@ class FieldSchema<
 				// more than one step, is left to the server
 				attributes.step =
 					steps.length === 1 &&
-					(typeof from !== "number" || multiple(from, step))
+					(typeof from !== "number" || Validation.multiple(from, step))
 						? step
 						: "any";
 			// a number input takes whole numbers unless it is told otherwise
@@ -1166,7 +1173,7 @@ class FieldSchema<
 	 * @param io Side of the description
 	 * @returns Keywords added to the property's JSON Schema
 	 */
-	override [annotate](io: "input" | "output") {
+	override [Validation.annotate](io: "input" | "output") {
 		const { label } = this.#config;
 		const { description } = this;
 		// what a browser's picker sends, which a string alone does not say
@@ -1311,7 +1318,7 @@ class FieldSchema<
 					const value = cell.#read(data, `${at}.${key}`) as Field.Input.Cell;
 					// a hidden cell, such as a row's ID, is sent with an empty row too
 					if (cell.type !== "hidden" && filled(value)) any = true;
-					own(row, key, value);
+					Validation.own(row, key, value);
 				}
 				if (any) (items as Record<string, Field.Input.Cell>[]).push(row);
 			}
@@ -1398,7 +1405,7 @@ class FieldSchema<
 	}
 
 	/** @internal The message `taken()` set */
-	get [taken]() {
+	get [FormState.taken]() {
 		return this.#config.taken;
 	}
 
@@ -1543,7 +1550,7 @@ class FieldSchema<
 		// given before describes the field, not each value
 		const array = Schema.array(
 			description === undefined ? this : this.#copy({ def }),
-			file ? required : choose,
+			file ? Input.required : Input.choose,
 		);
 
 		return new FieldSchema(
@@ -1551,10 +1558,10 @@ class FieldSchema<
 			description === undefined ? array : { ...array.def, description },
 			file
 				? (data, name) => {
-						const files = data.getAll(name).filter(chosenFile);
+						const files = data.getAll(name).filter(Input.chosenFile);
 						return files.length ? files : undefined;
 					}
-				: readMany,
+				: Input.readMany,
 			file ? FieldSchema.rows : this.options!.length || FieldSchema.rows,
 			this.streaming,
 		);
@@ -1582,7 +1589,7 @@ class FieldSchema<
 		// a description given before describes the field, not each line
 		const array = Schema.array(
 			description === undefined ? this : this.#copy({ def }),
-			required,
+			Input.required,
 		);
 
 		return new FieldSchema(
@@ -1661,12 +1668,12 @@ class FieldSchema<
 	 * description, a string for another's, such as a table's for its column
 	 * @returns Field component with sub-components
 	 */
-	[component]<S extends Field.Shape>(
+	[FormState.component]<S extends Field.Shape>(
 		props: Field.Component.Props<S, false>,
 		named?: string,
 		described?: boolean | string,
 	): Field.Component<this>;
-	[component]<S extends Field.Shape>(
+	[FormState.component]<S extends Field.Shape>(
 		{ state, options: given, ...props }: Field.Component.Props<S, false>,
 		// what a list calls its cell, which is named by its place
 		named: string = props.name,
@@ -1776,11 +1783,11 @@ class FieldSchema<
 				get rows() {
 					return (built ??= cells().map((row) =>
 						Array.isArray(row)
-							? row[0][component](row[1], row[2], false)
+							? row[0][FormState.component](row[1], row[2], false)
 							: Object.fromEntries(
 									Object.entries(row).map(([key, cell]) => [
 										key,
-										cell[0][component](cell[1], cell[2], false),
+										cell[0][FormState.component](cell[1], cell[2], false),
 									]),
 								),
 					));
@@ -1913,7 +1920,7 @@ class FieldSchema<
 	 * @param named What people know the field as, its name by default
 	 * @returns Component that renders the HTML field with default structure
 	 */
-	[render]<S extends Field.Shape>(
+	[FormState.render]<S extends Field.Shape>(
 		props: Field.Component.Props<S, false>,
 		named?: string,
 	): JSX.Element {
@@ -1921,7 +1928,7 @@ class FieldSchema<
 		// a list of several fields is a table, a column for each
 		if (item && !(item instanceof FieldSchema)) return this.#table(props, item);
 
-		const c = this[component](props, named) as unknown as Parts;
+		const c = this[FormState.component](props, named) as unknown as Parts;
 
 		return c.Root({
 			children: [
@@ -1934,7 +1941,7 @@ class FieldSchema<
 							c.Description(),
 							this.#cells(props).map((row) => {
 								const [field, cell, named] = row as Placed;
-								return field[render](cell, named);
+								return field[FormState.render](cell, named);
 							}),
 						]
 					: this.#grouped(props)
@@ -2001,7 +2008,7 @@ class FieldSchema<
 		props: Field.Component.Props<S, false>,
 		item: Readonly<Record<string, Field.Cell>>,
 	) {
-		const c = this[component](props) as unknown as Parts;
+		const c = this[FormState.component](props) as unknown as Parts;
 		const fields = Object.entries(item);
 		const columns = fields.filter(([, field]) => field.type !== "hidden");
 		const id = (key: string, part: string) =>
@@ -2037,7 +2044,7 @@ class FieldSchema<
 											const [, cell, named] = row[key]!;
 											const group = field.#grouped(cell);
 											const labelled = { "aria-labelledby": id(key, "label") };
-											const parts = field[component](
+											const parts = field[FormState.component](
 												group ? cell : { ...cell, ...labelled },
 												named,
 												Boolean(field.#shown()) && id(key, "description"),
@@ -2051,7 +2058,10 @@ class FieldSchema<
 														fields.map(
 															([key, field]) =>
 																field.type === "hidden" &&
-																field[render](row[key]![1], row[key]![2]),
+																field[FormState.render](
+																	row[key]![1],
+																	row[key]![2],
+																),
 														),
 													// a group is a fieldset here too, named by its
 													// column's heading in place of a legend
@@ -2231,82 +2241,90 @@ type Placed = readonly [
 	named: string,
 ];
 
-/**
- * @param value Schema
- * @returns `true` for a form field, such as a table column made with `Field`
- */
-export const field = (value: unknown): value is Field.Any =>
-	value instanceof FieldSchema;
-
-/**
- * @param field Form field
- * @returns `true` for a field that parses its one value as JSON, such as
- * `Field.textarea().json(schema)`, also when made optional
- */
-export const whole = (field: Field.Any) => {
-	let def: Schema.Def | undefined = field.def;
-	while (def && def.type !== "json")
-		def = "inner" in def ? def.inner.def : undefined;
-	return Boolean(def);
-};
-
-/**
- * A value as the field's controls send it: one entry for each control that
- * sends something, a list's cells named by their row, as `ingredients.0.name`.
- * Internal to ovr, for what sends a form without a browser.
- *
- * @param target The field the value is for, if there is one
- * @param name Form data name
- * @param value The value: an array for a list or a field of many values
- * @yields Each entry's name and value, with the field it is for. A value is
- * as given: text is the caller's to write, as a file is
- */
-export function* entries(
-	target: Field.Any | undefined,
-	name: string,
-	value: unknown,
-): Generator<[name: string, value: unknown, field: Field.Any | undefined]> {
-	const item = target?.item;
-
-	if (item) {
-		// each item's fields are named by its place, as a row's are
-		let place = 0;
-		for (const row of Array.isArray(value) ? value : []) {
-			const at = `${name}.${place++}`;
-			if (field(item)) yield* entries(item, at, row);
-			else if (row && typeof row === "object")
-				for (const key of Object.keys(item))
-					yield* entries(
-						item[key],
-						`${at}.${key}`,
-						(row as Record<string, unknown>)[key],
-					);
-		}
-		return;
+/** Inspect a field and how it accepts its value. */
+export class Fields {
+	/**
+	 * @param value Schema
+	 * @returns `true` for a form field, such as a table column made with `Field`
+	 */
+	static is(value: unknown): value is Field.Any {
+		return value instanceof FieldSchema;
 	}
 
-	// a JSON field reads one value, so an array is sent whole, as its input
-	// schema describes it
-	if (target && whole(target) && value != null) {
-		yield [name, JSON.stringify(value), target];
-		return;
+	/**
+	 * @param field Form field
+	 * @returns `true` for a field that parses its one value as JSON, such as
+	 * `Field.textarea().json(schema)`, also when made optional
+	 */
+	static whole(field: Field.Any) {
+		let def: Schema.Def | undefined = field.def;
+		while (def && def.type !== "json")
+			def = "inner" in def ? def.inner.def : undefined;
+		return Boolean(def);
 	}
-
-	for (const one of Array.isArray(value) ? value : [value])
-		// a control left empty, or a box left clear, sends nothing
-		if (one != null && one !== false) yield [name, one, target];
 }
 
-/**
- * @param value An entry's value that is not a file
- * @returns The text a control sends for it: `on` for a ticked box
- */
-export const sent = (value: unknown) =>
-	value === true
-		? "on"
-		: typeof value === "object"
-			? JSON.stringify(value)
-			: String(value);
+/** Submit form values without a browser. */
+export class Submission {
+	/**
+	 * A value as the field's controls send it: one entry for each control that
+	 * sends something, a list's cells named by their row, as `ingredients.0.name`.
+	 * Internal to ovr, for what sends a form without a browser.
+	 *
+	 * @param target The field the value is for, if there is one
+	 * @param name Form data name
+	 * @param value The value: an array for a list or a field of many values
+	 * @yields Each entry's name and value, with the field it is for. A value is
+	 * as given: text is the caller's to write, as a file is
+	 */
+	static *entries(
+		target: Field.Any | undefined,
+		name: string,
+		value: unknown,
+	): Generator<[name: string, value: unknown, field: Field.Any | undefined]> {
+		const item = target?.item;
+
+		if (item) {
+			// each item's fields are named by its place, as a row's are
+			let place = 0;
+			for (const row of Array.isArray(value) ? value : []) {
+				const at = `${name}.${place++}`;
+				if (Fields.is(item)) yield* Submission.entries(item, at, row);
+				else if (row && typeof row === "object")
+					for (const key of Object.keys(item))
+						yield* Submission.entries(
+							item[key],
+							`${at}.${key}`,
+							(row as Record<string, unknown>)[key],
+						);
+			}
+			return;
+		}
+
+		// a JSON field reads one value, so an array is sent whole, as its input
+		// schema describes it
+		if (target && Fields.whole(target) && value != null) {
+			yield [name, JSON.stringify(value), target];
+			return;
+		}
+
+		for (const one of Array.isArray(value) ? value : [value])
+			// a control left empty, or a box left clear, sends nothing
+			if (one != null && one !== false) yield [name, one, target];
+	}
+
+	/**
+	 * @param value An entry's value that is not a file
+	 * @returns The text a control sends for it: `on` for a ticked box
+	 */
+	static sent(value: unknown) {
+		return value === true
+			? "on"
+			: typeof value === "object"
+				? JSON.stringify(value)
+				: String(value);
+	}
+}
 
 export namespace Field {
 	/** Fields by name, as a route's `fields` takes them. */
@@ -2977,7 +2995,7 @@ export class Field {
 	static #input<T extends Field.Type>(
 		props: Field.Props.Input & { type: T },
 	): Field.Instance<string, "input", T> {
-		return new FieldSchema({ props }, Schema.string(required));
+		return new FieldSchema({ props }, Schema.string(Input.required));
 	}
 
 	/** A time as a browser's picker sends it, with seconds when it has them */
@@ -3145,12 +3163,12 @@ export class Field {
 	): Field.Instance<number, "input", T> {
 		// registered here rather than as the class loads, which is a side effect
 		// that would keep `Field` in bundles that only use `Form`
-		normalizers.add(Field.#toNumber);
+		Validation.normalizers.add(Field.#toNumber);
 
 		return new FieldSchema<number, "input", T>(
 			{ props },
 			// text, such as an agent's, is not a field left empty
-			{ type: "number", message: numeric, missing: required },
+			{ type: "number", message: Input.numeric, missing: Input.required },
 		).preprocess(Field.#toNumber);
 	}
 
@@ -3169,7 +3187,7 @@ export class Field {
 		}
 		if (value == null) return;
 
-		return exact(value);
+		return Validation.exact(value);
 	}
 
 	/**
@@ -3210,11 +3228,11 @@ export class Field {
 	static file(): Field.Instance<File, "input", "file"> {
 		return new FieldSchema(
 			{ props: { type: "file" } },
-			Schema.instance(File, required),
+			Schema.instance(File, Input.required),
 			(data, name) => {
 				const value = data.get(name);
 
-				return (chosenFile(value) && value) || undefined;
+				return (Input.chosenFile(value) && value) || undefined;
 			},
 		);
 	}
@@ -3245,7 +3263,11 @@ export class Field {
 			...V[],
 		];
 
-		return { options: values, labels, choice: Schema.enum(values, choose) };
+		return {
+			options: values,
+			labels,
+			choice: Schema.enum(values, Input.choose),
+		};
 	}
 
 	/**
@@ -3269,8 +3291,8 @@ export class Field {
 
 		return new FieldSchema(
 			{ ...config, props: { type: "checkbox" } },
-			Schema.array(choice, choose),
-			readMany,
+			Schema.array(choice, Input.choose),
+			Input.readMany,
 			config.options!.length || FieldSchema.rows,
 		);
 	}
@@ -3293,7 +3315,7 @@ export class Field {
 	 * @returns Textarea field
 	 */
 	static textarea(): Field.Instance<string, "textarea"> {
-		return new FieldSchema({ tag: "textarea" }, Schema.string(required));
+		return new FieldSchema({ tag: "textarea" }, Schema.string(Input.required));
 	}
 
 	/**
@@ -3324,7 +3346,10 @@ export class Field {
 	> {
 		return new FieldSchema(
 			{ tag: "fieldset", item },
-			Schema.array(field(item) ? item : Schema.object(item), required),
+			Schema.array(
+				Fields.is(item) ? item : Schema.object(item),
+				Input.required,
+			),
 			FieldSchema.items(item),
 			Infinity,
 		);

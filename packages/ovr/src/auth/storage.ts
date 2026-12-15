@@ -1,10 +1,4 @@
-import {
-	type Database,
-	owned,
-	referenced,
-	references,
-	state,
-} from "../database/index.js";
+import { type Database, Postgres } from "../database/index.js";
 import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Codec, Time } from "../util/index.js";
@@ -236,11 +230,11 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 
 	static {
 		for (const table of [...Storage.owners, Storage.challenges])
-			owned.set(table, Storage.#migrations);
+			Postgres.owned.set(table, Storage.#migrations);
 
 		// deleting an account deletes what signs in as it, `database.check` verifies it
 		for (const table of Storage.owners)
-			referenced.set(table, { column: "user", by: "Auth" });
+			Postgres.referenced.set(table, { column: "user", by: "Auth" });
 	}
 
 	/**
@@ -391,7 +385,7 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 					if (
 						error instanceof Refused ||
 						// the account was deleted meanwhile, its tokens cascade with it
-						state(error) === "23503"
+						Postgres.state(error) === "23503"
 					)
 						return false;
 					throw error;
@@ -457,7 +451,7 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 	 * @returns `false` when the account no longer exists
 	 */
 	async #account(sql: Database.Tag, user: string) {
-		const users = references.get(this.#db)?.get(Storage.tokens);
+		const users = Postgres.references.get(this.#db)?.get(Storage.tokens);
 		if (!users) return true;
 
 		const rows =

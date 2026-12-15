@@ -3,18 +3,17 @@ import type { JSX } from "../jsx/index.js";
 import {
 	Blocks,
 	type Options as MarkdownOptions,
-	escape as markdown,
+	Writer,
 } from "../markdown/index.js";
 import {
 	Chunk as ChunkClass,
 	Group,
+	Markup,
 	Renderer,
 	Source,
 	type Step,
-	escape as markup,
-	readable,
-	source,
 } from "../markup/index.js";
+import { Codec, Size } from "../util/index.js";
 
 export namespace Render {
 	/** A piece of a render, an interface so declaration files name it */
@@ -133,7 +132,7 @@ export class Render {
 	}
 
 	/** @returns The element, rendered in place where a render is a child */
-	get [source]() {
+	get [Markup.source]() {
 		return this.#element;
 	}
 
@@ -166,7 +165,80 @@ export class Render {
 	 * @returns `ReadableStream` of the render
 	 */
 	stream() {
-		return readable(this.#steps());
+		const render = this.#steps();
+		// `highWaterMark` defaults to 1
+		// https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream/ReadableStream#highwatermark
+		// setting this ensures at least a small buffer is maintained if the
+		// underlying server does not have its own high water mark set
+		// https://blog.cloudflare.com/unpacking-cloudflare-workers-cpu-performance-benchmarks/#inefficient-streams-adapters
+		// in Node, the default is 16kb, so this stacks another 2kb in front
+		// https://nodejs.org/api/http.html#outgoingmessagewritablehighwatermark
+		const highWaterMark = 2 * Size.kb;
+
+		/** Wait a pull left for the next one, since it had text to send first */
+		let wait: Promise<unknown> | undefined;
+
+		/** Cancelled, so a pull that was waiting does not render more */
+		let cancelled = false;
+
+		return new ReadableStream<Uint8Array>(
+			{
+				// enables zero-copy transfer from underlying source when queue is empty
+				// https://developer.mozilla.org/en-US/docs/Web/API/Streams_API/Using_readable_byte_streams#overview
+				type: "bytes",
+				// `pull` ensures backpressure and cancelled requests stop the render
+				async pull(c) {
+					let text = "";
+					let result: ReturnType<typeof render.step>;
+
+					try {
+						if (wait) {
+							const last = wait;
+							wait = undefined;
+							await last;
+						}
+
+						// the stream pulls until its queue is full, and each chunk it is
+						// given costs far more than rendering one. So what is rendered
+						// without waiting is sent together, up to as much as the stream
+						// would have pulled
+						while (!cancelled && (result = render.step())) {
+							if (!(result instanceof Promise)) {
+								text += result.toString();
+								if (text.length >= highWaterMark) break;
+							} else if (text) {
+								// send what is rendered before waiting for more
+								wait = result;
+								// handled when it is awaited, by the next pull or the close
+								result.catch(() => {});
+								break;
+							} else await result;
+						}
+					} catch (error) {
+						await render.close();
+						throw error;
+					}
+
+					if (cancelled) return;
+
+					if (text) {
+						c.enqueue(
+							// need to encode for Node (ex: during prerendering) or it will error
+							// doesn't seem to be needed for browsers
+							// faster than piping through a `TextEncoderStream`
+							Codec.encode(text),
+						);
+					}
+
+					if (!result) c.close();
+				},
+				async cancel() {
+					cancelled = true;
+					await render.close();
+				},
+			},
+			{ highWaterMark },
+		);
 	}
 
 	/**
@@ -230,9 +302,9 @@ export class Render {
 	 */
 	static escape(text: Render.Escape) {
 		return text.markdown !== undefined
-			? markdown(text.markdown)
+			? Writer.escape(text.markdown)
 			: text.attr !== undefined
-				? markup(text.attr, true)
-				: markup(text.markup);
+				? Markup.escape(text.attr, true)
+				: Markup.escape(text.markup);
 	}
 }

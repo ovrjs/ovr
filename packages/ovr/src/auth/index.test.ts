@@ -1,6 +1,6 @@
-import { App, mount, agents as signin } from "../app/index.js";
+import { App, Protocol } from "../app/index.js";
 import type { Context } from "../context/read.js";
-import { Database, owned } from "../database/index.js";
+import { Database, Postgres } from "../database/index.js";
 import { Field } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
 import { Limiter } from "../limiter/index.js";
@@ -11,6 +11,7 @@ import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Tester } from "../test/index.js";
 import { Codec, Time } from "../util/index.js";
+import { source } from "./client-source.js";
 import { Auth } from "./index.js";
 import { Metadata } from "./metadata.js";
 import { Passkey } from "./passkey.js";
@@ -35,7 +36,11 @@ const origin = "https://example.com";
  * @returns What reads sessions for `c.session()`, as `app.use(auth)` mounts it
  */
 const reader = (auth: Auth<any, any, any, any>) =>
-	(auth[mount]({ fetch: new App().fetch } as App.Mount) as [Middleware])[0];
+	(
+		auth[Protocol.mount]({ fetch: new App().fetch } as App.Mount) as [
+			Middleware,
+		]
+	)[0];
 const endpoint = "/_passkey/options";
 const user = "user-1";
 const id = Codec.Base64Url.encode(Uint8Array.of(1, 2, 3, 4));
@@ -1865,7 +1870,7 @@ describe("configured passkey callbacks", () => {
 		expect(start.html).not.toContain("addEventListener");
 		const module = await state.app.fetch(origin + "/_passkey/client.js");
 		expect(module.headers.get("content-type")).toContain("text/javascript");
-		expect(await module.text()).toContain("export function listen");
+		expect(await module.text()).toBe(source);
 	});
 
 	test("uses a fixed one-minute browser hint and two-minute ceremony lifetime", async () => {
@@ -2965,8 +2970,8 @@ describe("migration SQL", () => {
 		await expect(app.fetch(`${origin}/`)).rejects.toThrow("app.use(auth)");
 	});
 
-	const [auth] = owned.get(Storage.credentials)!;
-	const [limiter] = owned.get(Limiter.table)!;
+	const [auth] = Postgres.owned.get(Storage.credentials)!;
+	const [limiter] = Postgres.owned.get(Limiter.table)!;
 
 	// an applied migration's checksum must never change, new SQL ships as a new version
 	test.each([
@@ -3873,7 +3878,7 @@ describe("agents", () => {
 		const req = new Request(resource, {
 			headers: { authorization: "Bearer test-access" },
 		});
-		expect(await auth[signin].bearer({ req }, resource)).toBeNull();
+		expect(await auth[Protocol.agents].bearer({ req }, resource)).toBeNull();
 	});
 
 	test("the OAuth consent page prevents framing by another origin", async () => {

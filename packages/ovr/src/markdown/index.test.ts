@@ -4,7 +4,7 @@ import { Field } from "../form/index.js";
 import { type JSX, jsx } from "../jsx/index.js";
 import { Render } from "../render/index.js";
 import { Route } from "../route/index.js";
-import { tools } from "./index.js";
+import { Writer } from "./index.js";
 import { describe, expect, test } from "vitest";
 
 const md = (element: JSX.Element, options?: Render.Options.Markdown) =>
@@ -819,7 +819,7 @@ describe("Markdown", () => {
 				),
 				{
 					base: "https://example.com/",
-					[tools]: () => ({
+					[Writer.tools]: () => ({
 						name: "x_post",
 						args: {},
 						choices: new Set(),
@@ -878,7 +878,7 @@ describe("Markdown", () => {
 		expect(
 			await md(form(), {
 				base: "https://example.com/",
-				[tools]: () => ({
+				[Writer.tools]: () => ({
 					name: "x_post",
 					args: {},
 					choices: new Set(["dinners"]),
@@ -958,7 +958,7 @@ describe("Markdown", () => {
 		});
 
 		expect(
-			await md(list(), { base: "https://example.com/", [tools]: tool }),
+			await md(list(), { base: "https://example.com/", [Writer.tools]: tool }),
 		).toBe(
 			[
 				"**Tool:** `x_post`",
@@ -1010,7 +1010,7 @@ describe("Markdown", () => {
 					),
 				),
 			),
-			{ base: "https://example.com/", [tools]: tool },
+			{ base: "https://example.com/", [Writer.tools]: tool },
 		);
 		expect(mixed).toContain("| Soup |  | `pick=soup` (checked) | `done=on` |");
 	});
@@ -1047,7 +1047,7 @@ describe("Markdown", () => {
 		expect(
 			await md(form, {
 				base: "https://example.com/",
-				[tools]: () => ({
+				[Writer.tools]: () => ({
 					name: "x_post",
 					args: {},
 					choices: new Set(["photos"]),
@@ -1069,7 +1069,7 @@ describe("Markdown", () => {
 		expect(
 			await md(form(), {
 				base: "https://example.com/",
-				[tools]: () => ({
+				[Writer.tools]: () => ({
 					name: "x_post",
 					args: {},
 					choices: new Set(),
@@ -1112,7 +1112,7 @@ describe("Markdown", () => {
 				),
 				{
 					base: "https://example.com/",
-					[tools]: () => ({
+					[Writer.tools]: () => ({
 						name: "x_post",
 						args: {},
 						choices: new Set(),

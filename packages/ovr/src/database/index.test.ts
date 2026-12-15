@@ -1,7 +1,7 @@
 import { Field } from "../form/index.js";
 import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
-import { Database, owned } from "./index.js";
+import { Database, Postgres } from "./index.js";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import pg from "pg";
@@ -957,14 +957,14 @@ describe.each(drivers)("$name", (driver) => {
 			id: `library:${i + 1}`,
 			sql: i ? "SELECT 1" : "CREATE TABLE library (id int)",
 		}));
-		owned.set(library, versions.slice(0, 9));
+		Postgres.owned.set(library, versions.slice(0, 9));
 		const database = new Database(pool, [library]);
 		try {
 			expect(await database.migrate([])).toEqual(
 				versions.slice(0, 9).map(({ id }) => id),
 			);
 			// as text, library:10 sorts before library:9
-			owned.set(library, versions);
+			Postgres.owned.set(library, versions);
 			expect(await database.migrate([])).toEqual(["library:10", "library:11"]);
 		} finally {
 			await pool.query("DROP TABLE IF EXISTS library");

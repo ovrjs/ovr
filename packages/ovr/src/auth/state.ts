@@ -1,5 +1,5 @@
-import { type Context as ContextType, agent } from "../context/index.js";
-import { Codec, Time, noStore } from "../util/index.js";
+import { type Context as ContextType, RequestState } from "../context/index.js";
+import { Cache, Codec, Time } from "../util/index.js";
 import type { Auth } from "./index.js";
 import { Issue } from "./issue.js";
 import type { Storage } from "./storage.js";
@@ -74,7 +74,7 @@ export class State {
 		origin: string,
 	) {
 		if (c.url.origin === origin && c.cookie.get(State.#cookie))
-			noStore(c.res.headers);
+			Cache.noStore(c.res.headers);
 	}
 
 	/**
@@ -124,7 +124,7 @@ export class State {
 
 	/** Expire the session cookie, which is invalid or for an ended session */
 	#clear() {
-		noStore(this.#c.res.headers);
+		Cache.noStore(this.#c.res.headers);
 		this.#set(State.#cookie, "", { maxAge: 0 });
 	}
 
@@ -132,13 +132,13 @@ export class State {
 	async #read() {
 		// an agent's tool call, authorized by its token
 		const { req } = this.#c as Partial<Pick<ContextType, "req">>;
-		const call = req && agent.get(req);
+		const call = req && RequestState.agent.get(req);
 		if (call?.session) return call.session as Auth.Session;
 
 		// nobody is signed in on another host, its session cookie is not sent there
 		if (this.#c.url.origin !== this.options.origin) return null;
 
-		noStore(this.#c.res.headers);
+		Cache.noStore(this.#c.res.headers);
 		const cookie = this.#c.cookie.get(State.#cookie);
 		if (!cookie) return null;
 		let id: string;

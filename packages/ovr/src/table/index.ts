@@ -1,13 +1,4 @@
-import { Schema, normalizers } from "../schema/index.js";
-
-/**
- * Internal protocol for `describe()`, to give the table it makes its
- * description, which the constructor puts in the schema's definition.
- */
-const described = Symbol("described");
-
-/** Options of a table `describe()` makes */
-type Described = { readonly [described]?: string };
+import { Schema, Validation } from "../schema/index.js";
 
 export namespace Table {
 	/** Column schemas keyed by column name. */
@@ -157,6 +148,12 @@ export class Table<
 	S extends Table.Shape,
 	const O extends Table.Options<S> = {},
 > extends Schema<Table.Row<S>> {
+	/**
+	 * Internal protocol for `describe()`, to give the table it makes its
+	 * description, which the constructor puts in the schema's definition.
+	 */
+	static readonly #described = Symbol("described");
+
 	/** Table name. */
 	readonly name: Name;
 
@@ -195,13 +192,14 @@ export class Table<
 					: unknown
 				: unknown),
 	) {
-		const description = (options as Described)[described];
+		const description =
+			Table.#described in options ? options[Table.#described] : undefined;
 
 		super({
 			type: "object",
 			shape,
 			mode: "strip",
-			...(description !== undefined && { description }),
+			...(typeof description === "string" && { description }),
 		});
 
 		this.name = name;
@@ -229,7 +227,7 @@ export class Table<
 		return new Table(
 			this.name as never,
 			this.shape as never,
-			{ ...this.options, [described]: text } as never,
+			{ ...this.options, [Table.#described]: text } as never,
 		) as unknown as this;
 	}
 
@@ -280,7 +278,8 @@ export class Table<
 				return Table.#type(def.inner.def, column);
 			case "preprocess":
 				// form fields normalize their input, a stored value parses unchanged
-				if (normalizers.has(def.fn)) return Table.#type(def.inner.def, column);
+				if (Validation.normalizers.has(def.fn))
+					return Table.#type(def.inner.def, column);
 
 				throw Table.#invalid(
 					column,

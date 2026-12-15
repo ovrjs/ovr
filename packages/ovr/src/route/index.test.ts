@@ -1,6 +1,6 @@
 import { App } from "../app/index.js";
 import type { Context } from "../context/index.js";
-import { Field, Form, address, forms, submitted } from "../form/index.js";
+import { Address, Field, Form, FormState } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
 import type { JSX } from "../jsx/index.js";
 import { Mcp } from "../mcp/index.js";
@@ -25,7 +25,7 @@ const page = (url: string, state?: string, sent?: string) => {
 		cookie: {
 			get: (name: string) =>
 				name === "__Host-form" && state !== undefined
-					? `1a2b3c4d.${address.write(sent ?? at.pathname)}.${state}`
+					? `1a2b3c4d.${Address.write(sent ?? at.pathname)}.${state}`
 					: undefined,
 		},
 		memo: (fn: unknown) => fn,
@@ -752,13 +752,13 @@ describe("editing records", () => {
 		const body = new FormData();
 		body.set("title", "Typed");
 		body.set("body", "Other");
-		const result = await forms.get(refused)!.parse(body);
+		const result = await FormState.forms.get(refused)!.parse(body);
 		if (!result.issues) throw new Error("Expected issues");
 		const restored = await shown(
 			jsx(refused.Form, { params: { id: "1" }, values: post }),
 			page(
 				"/posts/1",
-				await forms.get(refused)!.state(result.issues, result.values),
+				await FormState.forms.get(refused)!.state(result.issues, result.values),
 			),
 		);
 
@@ -819,11 +819,11 @@ describe("editing records", () => {
 			.use((c) => c.text("ok"));
 		const body = new FormData();
 		body.set("email", "not an email");
-		const refused = await forms.get(signup)!.parse(body);
+		const refused = await FormState.forms.get(signup)!.parse(body);
 		if (!refused.issues) throw new Error("Expected issues");
 		const request = page(
 			"/signup",
-			await forms.get(signup)!.state(refused.issues, refused.values),
+			await FormState.forms.get(signup)!.state(refused.issues, refused.values),
 		);
 
 		const plain = await new Render({ markup: jsx(signup.Form, {}) }).string();
@@ -903,7 +903,7 @@ describe("editing records", () => {
 				? await form.state(parsed.issues, parsed.values)
 				: await form.state(
 						[new Schema.Issue("valid", ["email"], "Already registered")],
-						submitted.get(parsed)?.(),
+						FormState.submitted.get(parsed)?.(),
 					);
 			const html = await shown(
 				jsx(
@@ -1700,6 +1700,6 @@ describe("chained routes", () => {
 				expectTypeOf(c.params).toEqualTypeOf<{ id: string }>();
 			});
 
-		expect(forms.get(update)!.names).toEqual(["title"]);
+		expect(FormState.forms.get(update)!.names).toEqual(["title"]);
 	});
 });

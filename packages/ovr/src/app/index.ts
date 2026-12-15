@@ -1,30 +1,33 @@
 import { Context } from "../context/index.js";
 import type { Middleware } from "../middleware/index.js";
 import {
+	Defaults,
 	Limit,
 	Malformed,
 	type Multipart,
 	Unsupported,
-	memory,
 } from "../multipart/index.js";
-import { Route, freeze, tooled } from "../route/index.js";
+import { Route, Routing } from "../route/index.js";
 import { Trie } from "../trie/index.js";
 import { Header, Method, Mime, type Util } from "../util/index.js";
 
-/** Internal protocol for services that `app.use` mounts, such as `Auth`. */
-export const mount = Symbol("mount");
+/** How services mount on an app and configure their routes. */
+export class Protocol {
+	/** Internal protocol for services that `app.use` mounts, such as `Auth`. */
+	static readonly mount = Symbol("mount");
 
-/** Asks an authorization service for the routes agents sign in with, see `Mcp` */
-export const agents = Symbol("agents");
+	/** Asks an authorization service for the routes agents sign in with, see `Mcp` */
+	static readonly agents = Symbol("agents");
 
-/** Routes that accept cross-origin requests without cookies, such as OAuth endpoints. */
-export const crossOrigin = new WeakSet<Route>();
+	/** Routes that accept cross-origin requests without cookies, such as OAuth endpoints. */
+	static readonly crossOrigin = new WeakSet<Route>();
 
-/**
- * Routes that run without the app's global middleware, such as an MCP
- * endpoint, which makes its own request to the app for each call.
- */
-export const direct = new WeakSet<Route>();
+	/**
+	 * Routes that run without the app's global middleware, such as an MCP
+	 * endpoint, which makes its own request to the app for each call.
+	 */
+	static readonly direct = new WeakSet<Route>();
+}
 
 export namespace App {
 	/** What a service can use from the app it is mounted on. */
@@ -59,7 +62,7 @@ export namespace App {
 		 * @param app The app the service is mounted on
 		 * @returns Routes and global middleware to use
 		 */
-		[mount](app: Mount): Util.DeepArray<Route | Middleware>;
+		[Protocol.mount](app: Mount): Util.DeepArray<Route | Middleware>;
 	}
 
 	/** Fetch options plus server-supplied connection metadata. */
@@ -153,8 +156,8 @@ export class App {
 		for (const route of routes) {
 			if (route instanceof Route) {
 				// final from here, so its tool name and middleware stay as checked
-				route[freeze]();
-				if (route[tooled]) {
+				route[Routing.freeze]();
+				if (route[Routing.tooled]) {
 					const { tool } = route;
 					const name = tool.name();
 					const other = this.#tools.get(name);
@@ -170,16 +173,16 @@ export class App {
 
 				this.#trie.add(route);
 				this.#routes.push(route);
-			} else if (mount in route) {
+			} else if (Protocol.mount in route) {
 				// undefined or NaN, such as from an unset environment variable,
 				// would turn the limit off, so it keeps the default
 				const limit = this.#options.multipart?.memory;
 				this.use(
-					route[mount]({
+					route[Protocol.mount]({
 						routes: this.#routes,
 						tools: this.#tools,
 						fetch: this.fetch,
-						memory: limit! >= 0 ? limit! : memory,
+						memory: limit! >= 0 ? limit! : Defaults.memory,
 						find: (method, pathname) =>
 							this.#find(method, pathname) ?? undefined,
 					}),
@@ -229,7 +232,7 @@ export class App {
 				// a route's body errors are answered before global middleware
 				// sees them, so middleware that catches errors gets only the app's
 				c.route
-					? direct.has(c.route)
+					? Protocol.direct.has(c.route)
 						? c.route.middleware
 						: [...this.#global, App.#body, ...c.route.middleware]
 					: this.#global,
@@ -333,7 +336,7 @@ export class App {
 		if (
 			site === "same-origin" ||
 			origin === c.url.origin ||
-			(c.route && crossOrigin.has(c.route)) ||
+			(c.route && Protocol.crossOrigin.has(c.route)) ||
 			// browsers send at least one, so without cookies this is not a browser,
 			// for example an agent submitting a form
 			(site === null && origin === null && !headers.has(Header.name.cookie))

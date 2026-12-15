@@ -1,4 +1,4 @@
-import { App, agents } from "../app/index.js";
+import { App, Protocol } from "../app/index.js";
 import type { Context } from "../context/index.js";
 import { Field } from "../form/index.js";
 import { jsx } from "../jsx/index.js";
@@ -1641,7 +1641,7 @@ describe("Mcp", () => {
 				}),
 		];
 		const auth: Mcp.Auth = {
-			[agents]: {
+			[Protocol.agents]: {
 				origin: "http://localhost",
 				bearer: async () => ({ user: "1" }),
 				mount: () => [],

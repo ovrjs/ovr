@@ -4,8 +4,8 @@ import { Multipart } from "../multipart/index.js";
 import { Render } from "../render/index.js";
 import { Schema } from "../schema/index.js";
 import { Codec } from "../util/index.js";
-import { Field, Form, query, taken } from "./index.js";
-import { pack, unpack } from "./pack.js";
+import { Field, Form, FormState } from "./index.js";
+import { Compression } from "./pack.js";
 import { describe, expect, expectTypeOf, test } from "vitest";
 
 /**
@@ -54,7 +54,7 @@ const decodeState = async <S extends Field.Shape>(
 	if (state === undefined) throw new Error("Expected state to keep");
 
 	return JSON.parse(
-		Codec.decode(await unpack(state, 1 << 20)),
+		Codec.decode(await Compression.unpack(state, 1 << 20)),
 	) as Field.State<S>;
 };
 
@@ -607,7 +607,7 @@ describe("Form schema", () => {
 
 		url.searchParams.set(
 			"_form",
-			await pack(Codec.encode(JSON.stringify(tampered))),
+			await Compression.pack(Codec.encode(JSON.stringify(tampered))),
 		);
 
 		const html = await new Render({
@@ -797,8 +797,8 @@ describe("Form schema", () => {
 			.label("Username")
 			.refine((v) => v.length > 2, "Too short")
 			.optional();
-		expect(field[taken]).toBe("Someone already has this username");
-		expect(Field.text()[taken]).toBeUndefined();
+		expect(field[FormState.taken]).toBe("Someone already has this username");
+		expect(Field.text()[FormState.taken]).toBeUndefined();
 		// @ts-expect-error A password is never shown as taken
 		Field.password().taken("Taken");
 		// @ts-expect-error Nor is a file
@@ -908,7 +908,7 @@ describe("Form schema", () => {
 			q: Field.search(),
 			sort: Field.select(["relevance", "newest"]),
 			inStock: Field.checkbox(),
-		})[query]();
+		})[FormState.query]();
 		const url = new URL(
 			"https://example.com/search?q=travel+backpack&sort=newest&inStock=on",
 		);
@@ -932,7 +932,7 @@ describe("Form schema", () => {
 		const form = new Form({
 			q: Field.search().min(2),
 			sort: Field.select(["relevance", "newest"]),
-		})[query]();
+		})[FormState.query]();
 		const params = new URLSearchParams();
 
 		params.set("q", "travel backpack");
@@ -975,7 +975,7 @@ describe("Form schema", () => {
 
 		url.searchParams.set(
 			"_form",
-			await pack(
+			await Compression.pack(
 				Codec.encode(
 					JSON.stringify({
 						...(await decodeState(result.state)),
@@ -1042,7 +1042,9 @@ describe("Form schema", () => {
 
 		url.searchParams.set(
 			"_form",
-			await pack(Codec.encode(JSON.stringify({ ...state, issues: [{}] }))),
+			await Compression.pack(
+				Codec.encode(JSON.stringify({ ...state, issues: [{}] })),
+			),
 		);
 
 		const html = await new Render({
@@ -2380,7 +2382,7 @@ describe("a list", () => {
 		const state = new URL("http://localhost/");
 		state.searchParams.set(
 			"_form",
-			await pack(
+			await Compression.pack(
 				Codec.encode(
 					JSON.stringify({
 						...(await decodeState(invalid.state)),
@@ -2475,7 +2477,7 @@ describe("a list", () => {
 		expect(result.issues[0]?.message).toBe("At most 3");
 
 		// a cookie can be forged, so kept state is not trusted
-		const forged = await pack(
+		const forged = await Compression.pack(
 			Codec.encode(
 				JSON.stringify({
 					id: (await decodeState<typeof wide.shape>(result.state)).id,
@@ -2531,7 +2533,7 @@ describe("a list", () => {
 
 	test("fills a GET form from its cells in the URL", async () => {
 		const search = new Form({ tags: Field.list(Field.text()).optional() })[
-			query
+			FormState.query
 		]();
 
 		const html = await new Render({

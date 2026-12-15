@@ -1,9 +1,9 @@
 import type { Context as ContextType } from "../context/index.js";
-import { Field, forms } from "../form/index.js";
+import { Field, FormState } from "../form/index.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
-import { Route, element } from "../route/index.js";
+import { Route, Routing } from "../route/index.js";
 import { Schema } from "../schema/index.js";
-import { Codec, Time, noStore } from "../util/index.js";
+import { Cache, Codec, Time } from "../util/index.js";
 import { AuthData } from "./auth-data.js";
 import { CBOR, COSE } from "./cbor.js";
 import { etag, source } from "./client-source.js";
@@ -160,7 +160,7 @@ export class Passkey {
 		this.#origin();
 		const browser = this.#auth.browser(true);
 		const user = method === "register" ? crypto.randomUUID() : undefined;
-		noStore(this.#c.res.headers);
+		Cache.noStore(this.#c.res.headers);
 		/** A signed start of a ceremony this page may make */
 		const seal = (method: "register" | "login", action: string) =>
 			Token.seal(
@@ -179,7 +179,7 @@ export class Passkey {
 			);
 		const Form: Passkey.Component<Pattern> = Object.assign(
 			(props: Parameters<Route.Form<Pattern>>[0]) =>
-				Route[element](
+				Route[Routing.element](
 					route as never,
 					{
 						...props,
@@ -187,7 +187,7 @@ export class Passkey {
 							props.children ?? [
 								// the route's own fields: what is filled in, and the hidden
 								// ones the ceremony fills. No submission is kept for them
-								jsx(forms.get(route)?.bind().Fields ?? Fragment, {}),
+								jsx(FormState.forms.get(route)?.bind().Fields ?? Fragment, {}),
 								jsx("button", {
 									children:
 										options.submit ??
@@ -327,7 +327,7 @@ export class Passkey {
 		) {
 			return Issue.limited(c, 60);
 		}
-		noStore(c.res.headers);
+		Cache.noStore(c.res.headers);
 		if (register) {
 			c.json({
 				ceremony,
