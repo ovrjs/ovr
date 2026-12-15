@@ -1,5 +1,305 @@
 # ovr
 
+## 7.0.0
+
+### Major Changes
+
+- fc30a95: Routes are defined with a chain. `Route.get(pattern)`, `Route.post(pattern)` and `new Route(method, pattern)` take no middleware or fields; add them with `route.use(...middleware)` and `route.fields(shape)`:
+
+  ```ts
+  // before
+  const create = Route.post("/posts", { title }, handler);
+
+  // after
+  const create = Route.post("/posts").fields({ title }).use(handler);
+  ```
+
+  **Changed**
+
+  - **Pattern:** `Route.post(pattern)` requires a pattern, and the generated hash patterns are removed. A pattern that does not start with `/`, or holds a query, a fragment, or whitespace, is a type error.
+  - **Order:** `fields()` comes before `use()`, since middleware is typed by it.
+  - **Mounting:** `route.middleware` is read-only; add middleware with `use`. Once `app.use()` mounts a route, configuring it throws.
+  - **URLs:** `route.pathname()` is removed; use `route.url({ params })`.
+  - **Encoding:** `url()`, `Anchor`, `Form`, and `Button` encode parameter values, and handlers get matched parameters decoded: `/api/a%20b` gives `"a b"`. Apps that encode or decode parameters themselves should stop.
+  - **Request data:** PUT, PATCH, and DELETE routes with fields read them from the body, where they read the URL.
+  - **Redirects:** `c.redirect(route)` takes only a route without parameters; use `route.url({ params })` for one with them.
+  - **JSON:** `c.json()` rejects values JSON writes as nothing (`undefined`, functions, symbols, and `bigint`) at the type level.
+  - **Types:** `Middleware.Context.Cookie.Options` is `Context.Cookie.Options`.
+  - **Runtimes:** ovr supports the latest Node.js LTS release and current browsers.
+
+  **New**
+
+  - **`route.params(schemas)`** checks and converts pattern parameters before the middleware runs, types `c.params` with the converted values, and answers 404 when one fails.
+  - **`route.describe(text, options)`** makes the route a tool for AI agents, see the agents entry.
+  - **`c.ip`** is the client's IP, passed by the server as `app.fetch(request, { ip })`.
+  - **`c.mcp`** is `true` when an agent calls the route as an MCP tool.
+  - **`c.memo(fn)`** returns `fn`, run once for each set of arguments for the rest of the request, so components that read the same rows query once.
+  - **`c.markdown(source)`** answers with Markdown.
+  - **`Context`** is exported: the part of a middleware's context that reads the request, without the methods that answer it. Components are given it, see the rendering entry.
+  - **Parameters:** `url()`, `Anchor`, `Form`, and `Button` take a number or a bigint for a parameter.
+
+  **Fixed**
+
+  - **Middleware on its own:** a `Middleware` written outside a route fits any route, where it was a type error on a route with fields.
+  - **Trailing slash:** a request is redirected to the other spelling of its path only when that spelling matches a route.
+  - **CSRF:** a request without `Sec-Fetch-Site`, `Origin`, or cookies is allowed, so clients that are not browsers, such as an agent, can post.
+  - **HEAD:** a route for `HEAD` runs for a HEAD request, where GET's ran. A page answering HEAD is not rendered, so an event stream does not hold the request open.
+  - **`c.etag()`** answers 304 when `If-None-Match` holds the tag as a weak one, in a list, or is `*`, and 412 to a method other than GET or HEAD, such as a PUT that must not overwrite.
+  - **Unicode paths:** a route whose path has characters a URL encodes, such as `/café`, is found.
+  - **Responses:** a returned `Response` keeps each of its `Set-Cookie` headers. Content returned with a `Content-Type` such as `Text/HTML` or `text/html ; charset=utf-8` is escaped as markup.
+  - **Cookies:** a quote in one cookie no longer takes in the cookie after it.
+  - **Parameters in a segment:** `url()` fills a parameter that is part of a segment, such as `/file-:id`.
+  - **Search:** `search` takes an object with numbers, and leaves out a value that is `undefined`. An empty search adds no `?`.
+  - **Unsafe parameters:** `url()` throws for a parameter that is empty, `.`, or `..`, would leave its segment, or would make the path start with `//`. A wildcard never starts with `/`, so joining it to a folder cannot leave the folder.
+
+- fc30a95: The route's `Form` renders its fields, shows a refused submission, and is the one way to make a form.
+
+  ```tsx
+  // before
+  const update = Route.post(
+  	"/posts/:id",
+  	{ title: Field.text({ label: "Title" }).persist() },
+  	handler,
+  );
+
+  <update.Form params={{ id }} state={c.url}>
+  	<update.Field name="title" state={c.url} />
+  	<button>Save</button>
+  </update.Form>;
+
+  // after
+  const update = Route.post("/posts/:id")
+  	.fields({ title: Field.text().label("Title") })
+  	.use(handler);
+
+  <update.Form params={{ id }} values={post}>
+  	{(form) => (
+  		<>
+  			<form.Field name="title" />
+  			<button>Save</button>
+  		</>
+  	)}
+  </update.Form>;
+  ```
+
+  **Changed**
+
+  - **`Form` is not exported.** The route no longer has the form's `parse`, `shape`, `names`, `parts`, `extend`, `pick`, and `omit`, and `Form.from()` and `Route.Schema` are removed. To share fields, reuse the shape object, typed `Field.Shape`. Parsed fields are typed `Field.Parse.Data<typeof shape>`.
+  - **Rendering:** `<route.Form />` renders every field and a submit button. To lay the fields out, give it a function child, which is given `Field`, `Fields`, `component({ name })`, `issues`, and `values`. `route.Field`, `route.Fields`, and `route.component()` are removed. A component shared by routes takes those parts, typed `Field.Bound<typeof fields>`.
+  - **Refused submissions:** delete each `.persist()` and `state={...}`. The form reads the request itself, and every field keeps what was sent, except a file and a password. What was sent is kept for an hour in an HttpOnly cookie, where it was in the URL.
+  - **Answering issues:** `return c.reject()` synchronously answers a POST submission's issues—a 303 back to the form for a browser and a 422 listing them for an agent (calling it on a `Route.get` is a type error; GET forms answer issues with a 422 and the page). `result.search` is removed.
+  - **Attributes:** the object each field took is removed. `Field.text({ label: "Name", placeholder: "Ross" })` is `Field.text().label("Name").control({ placeholder: "Ross" })`.
+  - **Many values:** `Field.file().multiple()` and `Field.select(options).multiple()` replace `Field.files()` and `Field.multiselect(options)`.
+  - **Choices:** a field's choices are its `options`, where they were `values`.
+  - **Constraints:** `accept`, `pattern`, and a number's `step` are type errors in `control()`; use the methods below.
+  - **IDs:** a field's `id` starts with the form's method and address, such as `post_signup-name`, so two forms on a page never share one. Select fields by `name`.
+  - **Groups:** attributes passed to a radio or checkbox group, such as `class`, are its fieldset's, where every box had them.
+  - **Required:** a control is `required` when leaving it empty fails validation, except checkboxes. Pass `required={false}` to leave it out.
+  - **Messages:** a choice field says "Select an option", a number field sent text says "Enter a number", and `min()` and `max()` say "At least 2" and "At most 80 characters".
+  - **Limits:** a field that takes any number of values takes at most 1000, where it had no limit.
+
+  **New**
+
+  - **`label()`, `describe()`, `hint()`:** `label()` names the field. `describe()` says how to fill it in, shown under the control. `hint()` is what people read in place of a description written for agents.
+  - **`values`:** `<route.Form values={record} />` fills the fields to edit a record.
+  - **Controls of your own:** `form.component({ name }).props` is what a field gives its control, its `id`, `name`, `required`, and ARIA attributes, to spread on a control of your own, such as `<select {...rating.props}>` for a number.
+  - **`result.updates`** is what a request sets, to update a record with: each field sent, `null` for one sent empty, and nothing for one left out.
+  - **`c.reject(messages)`** puts issues found after parsing, such as a database constraint, on fields: `return c.reject({ email: "Already registered" })`.
+  - **`route.issues(c, params)`** reads whether a submission to the route's form was refused, for the page around the form.
+  - **Constraints the browser checks too:** `min()` and `max()` write `minlength`, `maxlength`, `min`, and `max`. `step(n)`, `pattern(source)`, and `Field.file().accept(types)` write their attributes and are checked on the server. Date and time fields take `min()` and `max()`.
+  - **Choices with labels:** `Field.select({ dinner: "Dinner", crockpot: "Slow cooker" })`, and the same for `radio` and `checkboxes`.
+  - **Choices from a schema:** `Field.checkboxes(Schema.string().uuid())`, and the same for `radio` and `select`, for options only known as the page renders, passed as `options` to the field.
+  - **Empty select:** a select that is `optional()` starts with an empty choice, whose text is its `placeholder`.
+  - **Lists:** `Field.textarea().lines()` is a list of text, one on each line. `Field.list(item)` is a list of items in order, each one field or several by name, rendered as rows.
+
+  **Fixed**
+
+  - **Filling from the URL:** only a GET route's form fills its fields from search params. A link such as `/account/edit?role=admin` can no longer fill in a POST form.
+  - **Pickers:** a date, datetime, month, week, time, or color field checks its value's format, and that a date is a real day. Before, any text passed.
+  - **Numbers:** a number field takes only decimal text, and rejects integers beyond `Number.MAX_SAFE_INTEGER` instead of rounding them.
+  - **Back:** a submission that passed has `back`, the page its form was sent from, to redirect to when the form is on more than one page.
+  - **Streamed files:** a `stream()` file is checked by its name and type before its body is read, each file of a `multiple()` field on its own, and a refused form stops reading the upload early. A field takes one file, or with `multiple()` as many as its `max()`, and more throw a `Multipart.Limit` from the stream.
+
+- fc30a95: Schemas describe themselves as JSON Schema, and parse about twice as fast.
+
+  **Changed**
+
+  - **Construction:** `new Schema(def)` and `schema.derive()` are protected, so a schema is made with `Schema`'s static methods. The `Schema.Parse.Constructor` type is removed.
+  - **Strings:** `min` and `max` count Unicode characters instead of UTF-16 code units, as JSON Schema and Postgres do, so an emoji counts as one.
+
+  **New**
+
+  - **JSON Schema:** `schema.toJsonSchema()`, and Standard JSON Schema through `~standard.jsonSchema`, for draft 2020-12 or draft-07.
+  - **`describe(text)`** is a schema's `description` in JSON Schema.
+  - **`Schema.date()`**, which takes an earliest and latest date with `min()` and `max()`, refusing a day the calendar does not have, and **`.uuid()`**.
+  - **`pattern(source)`** checks that the whole string matches, and **`step(n)`** that a number is a multiple of `n`.
+  - **Arrays:** `min()` and `max()` count an array's items.
+
+  **Fixed**
+
+  - **`__proto__`:** a `__proto__` key is kept as data, instead of changing the parsed object's prototype.
+  - **Types:** the published types compile without Node's types.
+
+- fc30a95: Elements render to markup with `new Render({ markup })` and to Markdown with `new Render({ markdown })`, several times faster.
+
+  ```tsx
+  // before
+  const html = await Render.string(<Page />);
+  const stream = Render.stream(<Page />);
+  Render.html("<b>trusted</b>");
+  Render.escape(text, true);
+
+  // after
+  const html = await new Render({ markup: <Page /> }).string();
+  const stream = new Render({ markup: <Page /> }).stream();
+  Render.raw({ markup: "<b>trusted</b>" });
+  Render.escape({ attr: text });
+  ```
+
+  **Changed**
+
+  - **`Render`:** `new Render({ markup: element }, options)` replaces `new Render(element, options)`, and its `stream()` and `string()` replace the static methods. `Render.Options` is `Render.Options.Markup`, and its `safe` option is `raw`.
+  - **`Render.raw({ markup })`** replaces `Render.html(html)`.
+  - **`Render.escape`** takes `{ markup }` for an element's content and `{ attr }` for an attribute's value, where it took a second argument.
+  - **Strings:** a render yields strings instead of chunks to call `toString()` on.
+  - **JSX:** `JSX` is exported as a type only. The runtime is `ovr/jsx-runtime`, which TypeScript and bundlers load from `jsxImportSource`. A class is a type error as a JSX tag.
+
+  **New**
+
+  - **Markdown:** `new Render({ markdown: element })` renders any element to Markdown. A request that prefers `Accept: text/markdown` gets a page as Markdown, only its `<main>` when it has one, with forms written out with their fields, values, and errors.
+  - **Text for one audience:** `Render.raw({ markup, markdown })` renders the markup on pages and the Markdown for agents. `Render.escape({ markdown })` escapes text put into it.
+  - **Component context:** a component is given the request's `Context` as its second argument, so a page no longer passes `c` down. A render made outside a request takes it as the `context` option.
+  - **`JSX.Component<Props>`** types a component taken as a value.
+  - **Speed and memory:** a page renders to HTML over 12 times faster (with single-text elements rendered as one chunk and synchronous/leaf array children fast-pathed), streamed arrays clear finished items mid-stream for ~27% lower peak live memory, and Markdown rendering stops after `</main>` and skips `<svg>`/`<script>` contents.
+
+  **Fixed**
+
+  - **Unsafe attributes:** an attribute name that would break its tag is left out, as is a `javascript:` URL in `href`, `src`, `action`, `formaction`, `data`, or `xlink:href`. A tag name that is not one throws.
+  - **`Render.raw`:** a value used in more than one place renders the same each time, and an empty one no longer ends a streamed page with an error.
+  - **Elements:** `<script>` takes any `type`, such as `application/ld+json`, and SVG gradients accept their `<stop>` children.
+
+- fc30a95: The multipart parser is named `multipart` wherever it appears, so "form" means a route's fields.
+
+  ```ts
+  // before
+  new App({ form: { memory } });
+  const parts = c.form();
+
+  // after
+  new App({ multipart: { memory } });
+  const parts = c.multipart();
+  ```
+
+  **Changed**
+
+  - **Not a `Request`:** `Multipart` no longer extends `Request`; read the request's headers and URL from the request.
+  - **Parts:** a body may have 1000 parts by default, where it had no limit. Set `parts` to change it.
+  - **Errors:** the errors are `Multipart.Limit`, `Multipart.Malformed`, and `Multipart.Unsupported`, where they were `RangeError` and `TypeError`. Left uncaught by the route, ovr answers them: 413 for a body over a limit, 415 for another content type, and 400 for malformed form data.
+
+  **Fixed**
+
+  - **Stricter parsing:** a part that ends without its boundary, a body without the closing delimiter or an opening boundary, a boundary line inside a part, and a part header that is not UTF-8 are malformed.
+  - **Headers:** quoted parameters can hold `;` and escaped quotes, and a file named `100%41.txt` keeps its name. Parameter names match in any case.
+  - **Empty names:** `data()` keeps a field with an empty name, as `request.formData()` does.
+  - **Other servers:** form submissions work on servers that pass their own request object, such as srvx.
+  - **Skipped parts:** the parser skips the rest of a part its reader stopped reading.
+  - **Memory:** a body read whole is no longer held twice as it is joined, and the scratch buffer is allocated lazily (4 KiB for small forms instead of 65 KiB upfront).
+
+### Minor Changes
+
+- d122e71: `Tester`, from `ovr/test`, tests an app as a signed-in person and as their agent, without a browser, a passkey, or an agent.
+
+  ```ts
+  import { Tester } from "ovr/test";
+
+  const ross = new Tester({ app, user: "user-1" });
+
+  // as the person: the route's own request, signed in
+  const saved = await ross.fetch(create, { data: { title: "Chili" } });
+
+  // as their agent: a tool call through the MCP endpoint
+  const result = await ross.call(create, { title: "Chili" });
+  ```
+
+  `fetch` sends a form's fields as its form does and keeps the cookies the app sets. `call` returns the tool's result. Leave `user` out for a visitor who is signed out.
+
+- fc30a95: Apps are usable by AI agents: a described route is a tool, through MCP and WebMCP, and every page reads as Markdown.
+
+  ```ts
+  const create = Route.post("/posts")
+  	.describe("Create a post", { destructive: false })
+  	.fields({ title: Field.text() })
+  	.use(handler);
+
+  app.use(new Mcp({ name: "posts", instructions: "Manage the user's posts." }));
+  ```
+
+  - **MCP:** `new Mcp(options)` serves a Model Context Protocol endpoint at `/mcp`: the 2026-07-28 Streamable HTTP transport, and the 2025-11-25 and 2025-06-18 versions that start with `initialize`, all without sessions. It takes `name`, `title`, `version`, `description`, `websiteUrl`, `icons`, `instructions`, `path`, and `auth`. `instructions` can be a function, called once every route exists, to name a route's tool. Requests from another `Origin` are refused.
+  - **Tools:** only a route with `describe()` is a tool, so adding a route never lets agents call it. Its input schema is the route's parameters and fields, with each field's label, description, and constraints. A tool call runs the route as a request, so one handler serves people and agents. An agent reads a page with its GET route's tool.
+  - **`describe(text, options)`:** the first sentence is the tool's title. A route that writes is marked destructive unless it says `destructive: false`, and `idempotent: true` says it is safe to retry. The text may be a function, to name another route's tool with `other.tool.name()`. `route.tool` has the tool's `name()`, `title`, `description`, and hints.
+  - **Arguments:** a `.json(schema)` field takes the value its schema describes, a list field an array, and a file field the file's `name`, `type`, and its contents as `text` or `base64`. A write changes only the arguments an agent gave, through `result.updates`.
+  - **Results:** a page is returned as Markdown, JSON also as `structuredContent`, an image or audio as its own content, and another file as an embedded resource. `c.reject()` answers a form's issues with a 422 listing them, and rejected parameters come back the same way. A status a route writes is the one the agent gets, before the response's text. A write that redirects returns one line saying where, such as `Redirected to /recipes`, so put what an agent needs after a write, such as a new record's ID, in the address.
+  - **Forms in a page:** a page read through MCP gives each form as the call to its tool, with its current values and choices. A form whose route is not described is left out.
+  - **Middleware:** the endpoint runs outside the app's global middleware. The request it makes to a route for each tool call passes through global middleware once, as the agent's user.
+  - **Sign in:** with `new Mcp({ auth })`, agents sign in through OAuth 2.1 with PKCE, identified by a client ID metadata document, and the user approves each with their passkey. See the auth entry.
+  - **WebMCP:** a route's `Form` adds the declarative WebMCP attributes, such as `toolname` and `tooldescription`, so an agent in the browser calls it as the same tool.
+  - **Language:** an MCP client's language reaches the route as `Accept-Language`.
+
+- fc30a95: Passkey authentication and rate limiting, stored in the app's Postgres database.
+
+  ```tsx
+  const auth = new Auth({ secret, origin, database, users: database.users });
+
+  app.use(
+  	auth,
+  	Route.get("/login").use((c) => {
+  		const { register, login } = auth.forms(c);
+
+  		return (
+  			<>
+  				<login.Form />
+  				<register.Form />
+  			</>
+  		);
+  	}),
+  	Route.get("/account").use(
+  		auth.guard(async (c) => {
+  			const { user } = await c.session();
+  		}),
+  	),
+  );
+  ```
+
+  - **Accounts:** accounts are rows of the app's own users table, and Auth's tables come from `Auth.tables`, whose migrations `database.migrate` applies. Registration fields are the users table's, and a `Field.taken(message)` field says when another user has its value.
+  - **Forms:** `auth.forms(c)` returns `register`, `login`, `add`, `link`, and `logout`, each a form as a route's is (`register.Form` takes a function child for custom layout). `/login?_return=/path` brings the user back to a path of the app's own.
+  - **Sessions:** `c.session()` returns `{ id, user, expiration, started }` or `null` (`started` lets routes require a recent sign-in). `auth.guard(handler)` wraps a route that needs someone signed in, and redirects anyone else to the authentication page and back. Sessions are revocable and renew while used, up to their `lifetime`. A response to a browser that sends the session cookie is `Cache-Control: no-store`.
+  - **Algorithms:** a passkey signs with the post-quantum ML-DSA when the authenticator makes one and the runtime verifies it, otherwise with ES256. A listed passkey's `algorithm` names it.
+  - **Passkeys:** `add.Form` adds another passkey to the account, after a sign-in within the last ten minutes. `auth.passkeys(c)` lists them and `auth.remove(c, id)` removes one, never the last, signs the user out everywhere else, and disconnects their agents.
+  - **Sign-in links:** `auth.link(user, { origin })` makes a link that signs a user in once, for five minutes, such as at an origin where they have no passkey.
+  - **Agents:** `auth.consent(c)` returns the request an agent made to connect, for the consent page. `auth.agents(c)` lists the user's agents and `auth.disconnect(c, id)` disconnects one. In a tool call `c.session()` is the approving user's, with `agent` set to the agent's `id` and `name`. Tokens are stored hashed, and a connection ends 30 days after approval. Pass `fetch` to `Auth` to connect agents outside Node.js and Bun (such as Cloudflare Workers), and `auth.login(c, user, { passkey: false })` to let an app directory reviewer approve an agent without a passkey on a sample account with none.
+  - **`Limiter`:** rate limits your own routes, with buckets stored in `Limiter.table`. Its `key` can count each signed-in user. Sign-in has fixed limits of its own. An unavailable limiter throws instead of admitting the request.
+
+- fc30a95: `Table` and `Database`, for Postgres. Apps supply a pg-compatible pool.
+
+  ```ts
+  const posts = new Table("posts", {
+  	id: Schema.string().uuid(),
+  	title: Field.text(),
+  });
+  const database = new Database(pool, [posts]);
+
+  const rows = await database.sql`SELECT * FROM ${database.posts}`.parse(
+  	database.posts,
+  );
+  ```
+
+  - **Tables** are defined with schemas or form fields, so a table's field carries its label, description, and constraints into every form and tool that uses it.
+  - **Queries:** `database.sql` queries with bound parameters, and `parse(table)` validates the rows. `sql.values(table, row)` and `sql.set(table, updates)` write a row. `Database.Query` names a query's type.
+  - **Constraint errors:** `Database.unique(error, constraint)` recognizes a unique violation from pg or Bun, such as to show it on a field.
+  - **Transactions:** pass `database.sql` a callback.
+  - **Migrations:** `database.migrate(migrations)` applies SQL migrations with checksums and locking, each in a transaction with its history record. The migrations of library tables such as `Auth.tables` are applied first.
+  - **Checks:** `database.check()` compares the live database's columns with the tables.
+
 ## 7.0.0-next.117
 
 ### Patch Changes
