@@ -33,25 +33,17 @@ const auth = new Auth({
 const app = new App().use(auth);
 ```
 
-`secret` is a server-side random secret containing at least 32 bytes. Generate it once and set it as an environment variable, such as `AUTH_SECRET`:
+Generate a random 32-byte `secret` once and store it in an environment variable such as `AUTH_SECRET`:
 
 ```bash
 node -e 'console.log(crypto.getRandomValues(new Uint8Array(32)).toHex())'
 ```
 
-Keep it stable across deployments and the same on every instance: a new secret signs everyone out. `origin` is your exact HTTPS origin, without a path or trailing slash. In development, serve the app over HTTPS too, such as `https://localhost:5173` with a certificate your system trusts, from a tool like [mkcert](https://github.com/FiloSottile/mkcert); passkeys need the origin to match.
-
-For secret rotation, pass `secret: [current, previous]`: new tokens use the first secret and existing tokens accept either. Remove the old secret after the session `lifetime`; keep the overlap at least one hour so open forms can finish. All instances must use the same list.
-
-`database` is your application's [Database](/database). Include `Auth.tables` in its tables, and `database.migrate()` [creates them](#storage).
-
-Auth limits sign-in per client IP, so your server must pass the trusted client IP when it calls the app, from its connection or a verified edge header, never an arbitrary forwarded header. See [client IP examples](/app#client-ip):
-
-```ts
-app.fetch(request, { ip });
-```
-
-`users` is your users table, which must be in `database` too. Its form fields, other than `id` and columns with defaults, are the registration form. Columns with defaults, such as a `role` an admin form edits, are set by the server, so a signup cannot choose them. Registering inserts the account with its fields and a new ID, in the transaction that stores the first passkey, so both are saved or neither is. Its other columns, such as a creation date, need defaults or `null`, otherwise passing the table is a type error. Do anything else a new account needs after registration, on the `redirect` page. The session is created after this transaction; if that fails, the account remains registered and the user can log in normally.
+- **`secret`** — keep it stable across deployments and identical across instances (changing it signs everyone out). To rotate, pass `[current, previous]`: new tokens use the first secret and existing tokens accept either. Keep the old secret for at least one hour (so open forms finish) and remove it after the session `lifetime`.
+- **`origin`** — your exact HTTPS origin without a path or trailing slash. Use HTTPS in development too (such as `https://localhost:3000` with [mkcert](https://github.com/FiloSottile/mkcert)), since passkeys require an exact origin match.
+- **`database`** — your [Database](/database) with `Auth.tables` included so `database.migrate()` [creates them](#storage).
+- **`users`** — your users table (also in `database`). Its form fields—excluding `id` and columns with defaults—become the registration form, so server-owned columns like `role` cannot be chosen at signup. Other columns must be nullable or have defaults (otherwise passing the table is a type error). Registration inserts the user and first passkey in one transaction; the session is created after, and any extra post-signup work belongs on the `redirect` page.
+- **Client IP** — Auth rate-limits sign-in per IP, so your server must pass the trusted [client IP](/app#client-ip) to `app.fetch`.
 
 ## Forms
 
@@ -321,17 +313,12 @@ async function Greeting(_props: {}, c: Context) {
 }
 ```
 
-A redirect is the route's to make, before the page starts: a component runs once the response has begun.
+A redirect [stays in the route](/pages#what-stays-in-the-route) before the page starts.
 
-To bring the user back after they sign in yourself, link to the page with `_return`, such as `/login?_return=/recipes/1`. `auth.forms(c)` reads it, and after registration or login the user goes there instead of `redirect`. Only a path of your own origin is followed; any other is ignored.
-
-A session is `{ id, user, expiration, started }`, typed `Context.Session`. Use `user` to look up your account record. `id` identifies the session, `expiration` is an absolute timestamp in milliseconds, and `started` is when the person signed in, see [recent sign-in](#recent-sign-in).
-
-When an [agent](/agents#sign-in) makes the request for the user, the session also has `agent`: its `id`, which [`auth.disconnect`](#agents) takes, and the `name` it gave itself. A person's own request has none, so a handler can tell the two apart, such as to keep a log of what each connected agent changed.
-
-A session ends after a week without use, and renews while it is used: reading it moves its end out by another week, at most once a day. However often it is used, it ends 30 days after sign-in, and the user signs in again. Set these with `idle` and `lifetime`. Each request checks the database, so revocation and renewal apply across workers. The browser receives a signed, secure, HTTP-only cookie; session records stay in your database.
-
-A response to a browser that sends the session cookie is `Cache-Control: no-store`, set before the route runs, so no cache keeps a signed-in page. That holds wherever the session is read: a [component](/render#context) can read it with `c.session()` while the page streams. A route that reads no session can set its own `Cache-Control`, such as for an image.
+- **Return URLs** — link to your login page with `_return` (e.g. `/login?_return=/recipes/1`) and `auth.forms(c)` sends the user there after login or registration instead of `redirect`. Only same-origin paths are followed.
+- **Session shape** — `Context.Session` is `{ id, user, expiration, started }`, where `expiration` is a timestamp in milliseconds and `started` is when the user [signed in](#recent-sign-in). On an [agent](/agents#sign-in) request, it also includes `agent: { id, name }` (`id` is what [`auth.disconnect`](#connected-agents) takes).
+- **Lifetime and renewal** — sessions expire after 7 days idle (rolling forward by a week at most once a day while active) and 30 days absolute, configurable via `idle` and `lifetime`. Every request checks the database, so revocation and renewal apply across workers; the browser only receives a signed, secure, HTTP-only cookie.
+- **Caching** — responses to requests carrying a session cookie get `Cache-Control: no-store` before the route runs so signed-in pages are never cached. Routes that don't read a session can set their own `Cache-Control`.
 
 ### Recent sign-in
 
@@ -375,8 +362,6 @@ await database.sql`
 ```
 
 `auth.login(c, user)` is available for other flows where your application has already authenticated the user; passkey handlers call it automatically. With `passkey: false`, the session allows an agent without a passkey, for an [app directory's reviewer](#app-directory-review).
-
-Prepare forms with `auth.forms(c)`, and make any redirect, in the handler before returning JSX. A component runs once the response has begun, which is too late to set a cookie or redirect, so its `Context` has no way to: `auth.forms(c)` there is a type error. Reading `c.session()` in a component is fine.
 
 ## Storage
 
@@ -432,7 +417,7 @@ const counts = await database.sql`
 `;
 ```
 
-Challenges are taken with one `DELETE ... RETURNING`, so each is used once even across instances, and credential updates match the previous record before saving. Expired challenges, sessions, sign-in links, and rate-limit buckets are deleted periodically as new ones are written. Each browser can have 10 outstanding ceremonies, see [rate limiting](#rate-limiting).
+Challenges are taken with one `DELETE ... RETURNING`, so each is used once even across instances, and credential updates match the previous record before saving. Expired challenges, sessions, sign-in links, and rate-limit buckets are deleted periodically as new ones are written.
 
 ## Rate limiting
 
@@ -447,22 +432,22 @@ Auth limits sign-in for you, per client, in the `rate_limits` table. The limits 
 | Agent authorization | 30 per minute    |
 | Agent tokens        | 60 per minute    |
 
-A client is its trusted IP, with IPv6 grouped by `/64`, from `app.fetch(request, { ip })`, see [Create](#create). A ceremony makes two requests: options and verification have separate budgets. Registration options validate application fields, within a bounded 128 KB body, before the limit, so field errors do not spend signup attempts. Other admission checks run before parsing; all run before challenge writes. Logout is never limited. Every worker shares the database, so a fresh instance does not receive a fresh budget. Missing identity or unavailable storage throws to your app; it never skips the limit.
+A client is its trusted IP, with IPv6 grouped by `/64`, from [`app.fetch(request, { ip })`](/app#client-ip). A ceremony makes two requests: options and verification have separate budgets. Registration options validate application fields, within a bounded 128 KB body, before the limit, so field errors do not spend signup attempts. Other admission checks run before parsing; all run before challenge writes. Logout is never limited. Every worker shares the database, so a fresh instance does not receive a fresh budget. Missing identity or unavailable storage throws to your app; it never skips the limit.
 
-Each browser can have 10 sign-in ceremonies outstanding; when they are used up, its new ceremonies are refused until some expire, two minutes after they start. There is no cap across browsers, which anyone with enough addresses could fill to lock everyone out; the per-IP limits bound each network instead. Floods from many addresses belong at your hosting edge. To limit your own routes, see [Limiter](/middleware#rate-limiting).
+Each browser can have 10 sign-in ceremonies outstanding; when they are used up, its new ceremonies are refused until some expire, two minutes after they start. There is no cap across browsers, which anyone with enough addresses could fill to lock everyone out; the per-IP limits bound each network instead. Floods from many addresses belong at your hosting edge. Use [`Limiter`](/middleware#rate-limiting) to limit your own routes.
 
 ## Options
 
 `Auth.Options` describes the complete configuration. `secret`, `origin`, `database`, and `users` are shown [above](#create); these remaining options customize normal application behavior:
 
-| Option     | Default    | Purpose                                             |
-| ---------- | ---------- | --------------------------------------------------- |
-| `page`     | `/login`   | Your authentication page; failures redirect here.   |
-| `redirect` | `/`        | Destination after registration or login.            |
-| `idle`     | Seven days | Time a session lasts unused, in milliseconds.       |
-| `lifetime` | 30 days    | Time from sign-in a session lasts, at most.         |
-| `consent`  | `/connect` | Page where users approve [agents](#agents).         |
-| `fetch`    | Node, Bun  | Downloads agents' documents, see [agents](#agents). |
+| Option     | Default    | Purpose                                           |
+| ---------- | ---------- | ------------------------------------------------- |
+| `page`     | `/login`   | Your authentication page; failures redirect here. |
+| `redirect` | `/`        | Destination after registration or login.          |
+| `idle`     | Seven days | Time a session lasts unused, in milliseconds.     |
+| `lifetime` | 30 days    | Time from sign-in a session lasts, at most.       |
+| `consent`  | `/connect` | Page where users approve [agents](#agents).       |
+| `fetch`    | Node, Bun  | Downloads [agents'](#agents) documents.           |
 
 `page`, `redirect`, and `consent` must be local paths of the app's own, such as `/login`, without a query or a trailing slash, and `page` cannot be one of Auth's endpoints: a path written in the options that is not one is a type error. `app.use(auth)` mounts the endpoints at fixed paths: `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/passkey`, `/auth/confirm`, and `/auth/link`, with the passkey options endpoints and browser module under `/_passkey/`. The relying-party name shown by the browser comes from your origin's hostname.
 
@@ -470,9 +455,11 @@ Validation failures mark the affected fields. Expired or browser-mismatched form
 
 ## Agents
 
-Agents such as Claude or ChatGPT connect to the app's [MCP endpoint](/agents) and act as a user. The user signs in with their passkey in the browser and approves the agent with it; the agent receives OAuth tokens, never the passkey or a session cookie. Outside Node.js and Bun, connecting agents needs the `fetch` option, see below.
+Agents connect to the app's [MCP endpoint](/agents) and act as a user. The user signs in and approves the agent with their passkey in the browser; the agent receives OAuth tokens—never the passkey or a session cookie—and `c.session()` returns that user's session in tool calls.
 
-Pass `auth` to the [MCP endpoint](/agents#sign-in), which mounts the OAuth endpoints agents sign in with, and create the page where users approve them, `/connect` unless you set `consent`:
+### Consent page
+
+Pass `auth` to the [MCP endpoint](/agents#sign-in) and create the consent page (`/connect` by default, configurable via `consent`):
 
 ```tsx
 const connect = Route.get("/connect").use(
@@ -497,9 +484,10 @@ const connect = Route.get("/connect").use(
 app.use(new Mcp({ auth }), connect);
 ```
 
-`request.Form` renders Allow and Deny buttons. Allow asks for the user's passkey, offering only theirs in the browser's picker, so a script or agent driving a signed-in browser cannot approve an agent for them, and the passkey must belong to the user who was asked, except for an [app directory's reviewer](#app-directory-review). Deny needs no passkey. Pass your own buttons as `children`: the form's submit button allows, and a deny button submits to `/oauth/deny` with `formaction="/oauth/deny"`. The client name is chosen by the agent and not verified. `request.client.id` is the address of its metadata document, so its origin is who publishes the agent: show it, with `request.returns`, the host the user goes back to, and what the agent can do. `auth.consent(c)` also sets headers that stop other sites from framing the page.
+- `request.Form` renders Allow and Deny buttons. Allow requires the signed-in user's passkey (except for an [app directory reviewer](#app-directory-review)), so scripts driving a browser cannot self-approve; Deny needs no passkey. Pass custom `children` where the submit button allows and a deny button uses `formaction="/oauth/deny"`.
+- `request.client.name` is self-reported and unverified—show `new URL(request.client.id).origin`, `request.returns`, and what access the agent gets. `auth.consent(c)` sets headers preventing framing.
 
-Auth then serves an OAuth 2.1 authorization server. Apps without an MCP endpoint given `auth` have none of these endpoints.
+Mounting `new Mcp({ auth })` exposes an OAuth 2.1 authorization server (apps without an `Mcp` using `auth` have none of these):
 
 | Endpoint                                    | Purpose                                                                                  |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -511,18 +499,17 @@ Auth then serves an OAuth 2.1 authorization server. Apps without an MCP endpoint
 | `/oauth/token`                              | Exchanges codes for tokens, and refreshes them                                           |
 | `/.well-known/oauth-protected-resource/mcp` | Metadata naming the MCP endpoint's authorization server, served by `Mcp` at its own path |
 
-An agent's client ID is the HTTPS URL of its [client ID metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#client-id-metadata-documents), a JSON file with its name and the addresses to return the user to. Auth downloads it when the user connects, so the name shown on the consent page is tied to the agent's website, and there is nothing to register or store. The download never follows redirects, reads at most 5 KB, and refuses private and other special-use addresses. The address is checked when the connection looks the name up, so a domain cannot pass the check and then point at your network. Node.js and Bun can check the connection. In other runtimes, pass `fetch` to `Auth` where the network cannot reach private addresses, such as Cloudflare Workers, and the platform checks the address while Auth applies the rest. Without it, mounting `new Mcp({ auth })` throws. Agents are public clients: a document that declares only another way to authenticate, such as `private_key_jwt`, or only other grant or response types, is not accepted, and a token request that authenticates its client is refused.
+### Client metadata documents
 
-A client ID and its document are accepted when:
+An agent's client ID is the HTTPS URL of its [client ID metadata document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#client-id-metadata-documents), downloaded on connect with no redirects, a 5 KB cap, and SSRF checks that block private and special-use addresses at connection time. Node.js and Bun perform this check directly; in other runtimes (such as Cloudflare Workers), pass `fetch` to `Auth` where the platform blocks private addresses—otherwise mounting `new Mcp({ auth })` throws.
 
-- the client ID is an `https` URL with a path, without credentials or a fragment, written exactly as it parses;
-- the document's `client_id` is that URL, and its `client_name`, if any, is shown trimmed to 100 characters, or the host when it is blank;
-- `redirect_uris` lists at least one address, each `https`, `http` on a loopback address, where any port matches, or an app's own scheme, and none `javascript:`, `data:`, `file:`, `blob:`, `vbscript:`, or `about:`;
-- `none` is among its sign-in methods, if it declares any, and `authorization_code` and `code` are among its grant and response types, if it declares them.
+A client ID and document are accepted when:
 
-A download that fails for now, such as a timeout, a 5xx, or a 429, is tried again later, and a document that is invalid or too large is refused.
+- `client_id` is a canonical `https` URL with a path (no credentials or fragment) matching the fetched URL; `client_name` is trimmed to 100 characters (or falls back to the host);
+- `redirect_uris` has at least one URI (`https`, loopback `http` on any port, or a custom app scheme—never `javascript:`, `data:`, `file:`, `blob:`, `vbscript:`, or `about:`);
+- the client is public: `token_endpoint_auth_method` allows `none`, `grant_types` allows `authorization_code`, and `response_types` allows `code` (token requests that authenticate a client are refused).
 
-Some agents publish no document and ask for a client ID when a user adds your app. Host a document for one yourself, and give its address as the client ID. A file your app serves, here at `https://example.com/clients/agent.json`:
+If an agent publishes no document and asks for a client ID, host one yourself (for example at `https://example.com/clients/agent.json`) using the callback URI from the agent's documentation:
 
 ```json
 {
@@ -533,15 +520,14 @@ Some agents publish no document and ask for a client ID when a user adds your ap
 }
 ```
 
-Take the callback address from the agent's own documentation, never from a request: whoever receives a user there gets their token. The client ID is then on your own origin, so "Published by" would name your app, as if it were the one asking. Show `request.returns`, the agent's own host, in its place when `new URL(request.client.id).origin` is your origin.
+When `new URL(request.client.id).origin` is your own origin, show `request.returns` as the publisher on the consent page instead of your app's origin.
 
-Anyone can send a client ID, so downloads are limited: each IP can make 30 authorization requests per minute and download 10 documents per minute from one host, a host serves at most 300 downloads per minute in all, and an instance downloads at most 16 documents at once, 2 for one IP. Requests for the same agent share one download, a found agent is kept for 5 minutes, and a client ID without a valid document is remembered for a minute. When a download is refused, or fails in a way that may pass, such as a timeout or a 5xx response, an agent found in the last hour is served from its last document, so floods of made-up client IDs or a short outage cannot lock out agents users already connect. A final answer, such as a 404 or an invalid document, forgets the agent at once. Errors in an authorization request are answered with a 400 page, not redirected to the agent, since anyone can publish a document naming any callback.
+- **Download limits & caching** — per-IP authorization is [rate limited](#rate-limiting); document fetches are capped at 10/min per IP per host, 300/min per host total, and 16 concurrent per instance (2 per IP). In-flight fetches are deduplicated, valid documents cache for 5 minutes (invalid for 1 minute), and transient failures (timeout, 5xx, 429) fall back to a document fetched within the last hour while 404/invalid responses evict immediately. Authorization errors render a 400 page rather than redirecting.
+- **Tokens & PKCE** — requests require `resource` matching a mounted MCP endpoint on this `auth`, S256 PKCE, and no `scope`. Codes last 1 minute (single-use), access tokens 1 hour, and rotating refresh tokens up to 30 days from approval. Reusing a code or refresh token revokes the entire token family. Tokens are resource-bound and stored as SHA-256 hashes.
 
-Agents send the `resource` they will use the token with, the URL of an MCP endpoint mounted with this `auth`, when they authorize and when they request tokens; any other URL is refused, even on your origin. Authorization requires PKCE with S256. Codes last a minute and are used once, and access tokens last an hour. Refresh tokens are replaced each time they are used, but a connection ends 30 days after the user approved it, however often the agent refreshes; then the user connects it again. Using a code or refresh token a second time revokes every token issued from it, since one of the two parties stole it. A token grants what the user can do, so authorization requests with a `scope` are refused. Tokens are bound to the resource they were requested for, such as the MCP endpoint, and stored as SHA-256 hashes.
+### Connected agents
 
-In a tool call, `c.session()` returns the session of the user who approved the agent, so the same handlers serve people and agents.
-
-`auth.agents(c)` lists the agents the signed-in user has connected, for an account page. Disconnect one with `auth.disconnect(c, id)`:
+`auth.agents(c)` lists the signed-in user's connected agents and `auth.disconnect(c, id)` revokes one (both throw if signed out):
 
 ```tsx
 const agents = await auth.agents(c);
@@ -569,11 +555,7 @@ await auth.disconnect(c, result.data.client);
 | `connected` | When the user approved it, in milliseconds                                         |
 | `expires`   | When the connection ends and the user connects it again, 30 days after `connected` |
 
-An agent is listed once it has taken its tokens, and once however often it refreshes them. An agent the user approved twice is listed by its latest approval. Both throw when nobody is signed in.
-
-Once it resolves, that agent's codes and tokens no longer work, including ones a refresh was issuing at the same moment, and connecting again needs the user's consent. Disconnect through Auth, not by deleting rows from `auth_tokens` yourself: a delete can miss tokens a refresh commits while it runs. `auth.disconnect` acts for the signed-in user.
-
-Logging out does not disconnect agents. Token requests are limited to 60 per minute per client IP.
+Agents appear once they exchange their code for tokens (listed once by latest approval). Always revoke via `auth.disconnect(c, id)` rather than deleting from `auth_tokens` directly, so concurrent refreshes cannot slip through. Logging out does not disconnect agents; agent authorization and token requests are [rate limited](#rate-limiting).
 
 ### App directory review
 
@@ -591,6 +573,6 @@ Use HTTPS and browsers with native WebAuthn JSON support. JavaScript is required
 
 Every instance must use the same database and signing secrets. Set up network overload protection at your edge.
 
-Auth operations enforce the configured origin: on another host, `c.session()` returns `null`, signing in or out and preparing forms throw, and Auth's endpoints answer 421. Generated POST routes also require a same-origin `Sec-Fetch-Site` or matching `Origin`, even with `App` CSRF protection disabled. Cookies are host-wide, so use one authentication system per hostname. This implementation registers an account with a discoverable passkey, adds more with [`add.Form`](#add-a-passkey), and signs a user in once with a [sign-in link](#sign-in-link) you make for them. There is no self-service recovery, such as by email.
+Auth operations enforce the configured origin: on another host, `c.session()` returns `null`, signing in or out and preparing forms throw, and Auth's endpoints answer 421. Generated POST routes also require a same-origin `Sec-Fetch-Site` or matching `Origin`, even with `App` CSRF protection disabled. Cookies are host-wide, so use one authentication system per hostname. There is no self-service recovery, such as by email.
 
 A passkey signs with the post-quantum ML-DSA (65, then 44) when the authenticator makes one and the runtime's Web Crypto verifies it, otherwise with ES256. Most authenticators make ES256 today. An account's existing passkeys keep their algorithm, which a listed passkey's [`algorithm`](#add-a-passkey) names; to move one, add a new passkey and remove the old.

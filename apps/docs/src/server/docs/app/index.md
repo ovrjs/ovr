@@ -43,7 +43,7 @@ new App({ csrf: false }); // disables the built-in protection
 
 ### Multipart
 
-[Multipart form data options](/multipart#options): `memory`, 4MB by default, is the most the parser holds at once, and also the largest request the [MCP endpoint](/agents#tools) reads; `payload`, 16MB by default, is the largest body; and `parts`, 1000 by default, is the most parts a request may have.
+Configure the default [multipart options](/multipart#options) for every request (`memory` also bounds [MCP](/agents#arguments) tool requests):
 
 ```ts
 new App({
@@ -148,7 +148,7 @@ serve({
 ovr handles a request once your server hands it over. These are left to the server, proxy, or platform it runs on:
 
 - **HTTPS.** TLS ends before `app.fetch`. [Auth](/auth#deployment) needs an `https` origin, in development too.
-- **The client IP.** ovr never reads it from a header, so the server passes it, [as above](#client-ip). Without it, rate limits throw, and the [MCP endpoint](/agents#mcp) cannot refuse a DNS rebinding attack on a server running on your own machine. A host that routes requests by their `Host` header, as most platforms do, never delivers that attack in production.
-- **Body size and time.** ovr limits what it parses: a [multipart](/multipart) body to 16 MB and 1000 parts by default, and Auth's endpoints to at most 128 KB. `c.req.json()` and the other `Request` methods read the whole body. Set a body limit and request timeouts in the server or proxy.
-- **Floods.** A [limiter](/middleware#rate-limiting) counts each IPv4 address and each IPv6 `/64` network. An attacker with many addresses, or a denial-of-service attack, is for your host's protection to stop. Auth downloads at most 16 agent documents at once per instance, so such an attacker can keep new agents from connecting for a while; agents already connected keep working.
-- **Your network.** Auth refuses to download an agent's document from a private or special-use address. Run the server where its loopback and internal network have nothing that trusts a request for coming from there, rather than relying on that list alone.
+- **The client IP.** ovr never reads it from a header, so pass it [as above](#client-ip). Without it, [rate limits](/middleware#rate-limiting) throw and the [MCP endpoint](/agents#protocol) cannot block DNS rebinding on a local server.
+- **Body size and time.** ovr bounds [multipart](/multipart#options) and [Auth](/auth#rate-limiting) bodies, not `c.req.json()` and other `Request` methods. Set body limits and timeouts in your server or proxy.
+- **Floods.** [Rate limits](/middleware#rate-limiting) count per IPv4 address and IPv6 `/64`; stop distributed floods at your host or edge.
+- **Your network.** [Auth](/auth#agents) refuses private and special-use addresses when fetching agent metadata, but don't rely on that list alone to protect internal services.

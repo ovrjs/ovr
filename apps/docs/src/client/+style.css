@@ -170,15 +170,10 @@
 		@apply font-normal;
 	}
 
-	/* inline code sits on a small plate of brushed silver, a little smaller than the text */
+	/* inline code sits a little smaller than the text, matching the flat surfaces */
 	:not(pre) > code {
-		border: none;
-		background-image: linear-gradient(
-			to bottom,
-			color-mix(in oklab, var(--silver) 22%, transparent),
-			color-mix(in oklab, var(--silver) 10%, transparent)
-		);
-		background-color: transparent;
+		border: 1px solid var(--color-secondary);
+		background-color: var(--color-muted);
 		font-size: 0.85em;
 	}
 
@@ -232,7 +227,7 @@
 		font-style: normal;
 		@apply text-sm;
 
-		code {
+		:not(pre) > code {
 			background-color: var(--color-background);
 		}
 

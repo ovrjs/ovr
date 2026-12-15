@@ -57,31 +57,19 @@ export const page = o.Route.get("/")
 						Rendered how browsers read
 					</h2>
 					<div class="grid gap-8">
-						<div class="grid max-w-2xl gap-4 [&>p]:my-0">
-							<p class="text-lg">
-								ovr evaluates components in parallel and streams HTML in order,
-								as an{" "}
-								<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/AsyncGenerator">
-									<code>AsyncGenerator</code>
-								</a>{" "}
-								that feeds straight into the response. Nothing waits for the
-								slowest component: what is ready goes out first, like the
-								heading in the demo above, and the rest follows as it resolves.
-							</p>
-							<p>
-								Browsers are{" "}
-								<a href="https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/How_browsers_work#parsing">
-									built for streaming
-								</a>
-								. They parse and paint HTML as it arrives, and the head goes out
-								first, so CSS and JavaScript start downloading while the body
-								renders. The result is a fast{" "}
-								<a href="https://web.dev/articles/ttfb#what_is_ttfb">
-									Time-To-First-Byte
-								</a>{" "}
-								with no hydration bundle and no buffering.
-							</p>
-						</div>
+						<p class="my-0 max-w-2xl text-lg">
+							ovr evaluates components in parallel and streams HTML in order, so
+							nothing waits for the slowest read. Browsers are{" "}
+							<a href="https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/How_browsers_work#parsing">
+								built for streaming
+							</a>
+							: the head goes out first so CSS and JavaScript start downloading
+							while the body renders, for a fast{" "}
+							<a href="https://web.dev/articles/ttfb#what_is_ttfb">
+								Time-To-First-Byte
+							</a>{" "}
+							with no buffering or hydration bundle.
+						</p>
 						<Network />
 					</div>
 				</section>
@@ -105,13 +93,7 @@ export const page = o.Route.get("/")
 						<p class="caption mt-4 mb-0">
 							connect your agent to these docs, an ovr app
 						</p>
-						<Command>
-							claude mcp add --transport http
-							{/* a shell line continuation, so a phone fits it without scrolling */}
-							<span class="sm:hidden">{" \\\n  "}</span>
-							<span class="max-sm:hidden"> </span>
-							ovr https://ovrjs.com/mcp
-						</Command>
+						<Command>https://ovrjs.com/mcp</Command>
 						<p class="caption mt-4 mb-0">
 							a recipe book and meal planner built with ovr
 						</p>

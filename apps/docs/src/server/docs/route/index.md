@@ -15,9 +15,9 @@ import { Route } from "ovr";
 const route = new Route("GET", "/").use(() => "html");
 ```
 
-A route answers the request: it waits only for what decides the response, and the parts of its page read their own data, see [Pages](/pages).
+A route waits only for what decides the response, while the parts of its [page](/pages) read their own data.
 
-Each method adds to the route and returns it, so a route reads as a chain. `params` checks the pattern's [parameters](#parameters), `fields` declares the form `c.data()` parses (see [POST forms](/schema#post-forms)), and `describe` explains the route to [agents](#describe). `params` and `fields` set the types the middleware sees, so they come before `use`: `use` returns a `Route.Used`, on which calling either is a type error. Once `app.use()` mounts a route, it is final: changing it throws, so its tool and middleware stay as they were mounted.
+Each method adds to the route and returns it, so a route reads as a chain. `params` checks the pattern's [parameters](#parameters), `fields` declares the [POST form](/schema#post-forms) `c.data()` parses, and `describe` explains the route to [agents](#describe). `params` and `fields` set the types the middleware sees, so they come before `use`: `use` returns a `Route.Used`, on which calling either is a type error. Once `app.use()` mounts a route, it is final: changing it throws, so its tool and middleware stay as they were mounted.
 
 ```ts
 const update = Route.post("/posts/:id")
@@ -251,7 +251,7 @@ const unpublish = Route.post("/posts/:id/unpublish").describe(
 
 A route with no description has no tool to name, so `name()` throws, which the app finds as it starts.
 
-A route without a description is not served through MCP, so adding a page never lets agents read it there. The page itself is still served, as Markdown too to any request that asks for it, so protect private pages with [`auth.guard`](/auth#sessions). See [Agents](/agents) for how tools and pages are served to agents.
+A route without a description is not served through [MCP](/agents#tools). The page itself is still served, including as [Markdown](/agents#markdown), so protect private pages with [`auth.guard`](/auth#sessions).
 
 ## Properties
 

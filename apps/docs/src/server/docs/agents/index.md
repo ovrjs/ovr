@@ -88,17 +88,17 @@ const mcp = new Mcp({
 app.use(mcp);
 ```
 
-| Option         | Default        | Purpose                                                        |
-| -------------- | -------------- | -------------------------------------------------------------- |
-| `name`         | The app's host | Server name shown in clients                                   |
-| `title`        | None           | Name shown to people, where `name` is one a program reads      |
-| `version`      | `1.0.0`        | Version of the app                                             |
-| `description`  | None           | What the app is, in a sentence                                 |
-| `websiteUrl`   | None           | Address of the app's site                                      |
-| `icons`        | None           | Icons clients show: `[{ src, mimeType, sizes, theme }]`        |
-| `instructions` | None           | Guidance for agents on how to use the app, see [Guide](#guide) |
-| `path`         | `/mcp`         | Endpoint path, a fixed path of the app's own                   |
-| `auth`         | None           | `Auth` service agents sign in with, see [Sign in](#sign-in)    |
+| Option         | Default        | Purpose                                                   |
+| -------------- | -------------- | --------------------------------------------------------- |
+| `name`         | The app's host | Server name shown in clients                              |
+| `title`        | None           | Name shown to people, where `name` is one a program reads |
+| `version`      | `1.0.0`        | Version of the app                                        |
+| `description`  | None           | What the app is, in a sentence                            |
+| `websiteUrl`   | None           | Address of the app's site                                 |
+| `icons`        | None           | Icons clients show: `[{ src, mimeType, sizes, theme }]`   |
+| `instructions` | None           | [Guidance](#guide) for agents on how to use the app       |
+| `path`         | `/mcp`         | Endpoint path, a fixed path of the app's own              |
+| `auth`         | None           | `Auth` service agents [sign in](#sign-in) with            |
 
 ### Tools
 
@@ -131,7 +131,7 @@ You don't need to describe every route. Describe the ones an agent would want: w
 
 A tool call is a request to the route. The arguments become form data, or search parameters for GET, and the response is returned as Markdown. A tool has one set of arguments, so a field named as a path parameter is the same argument, such as a hidden `id` on `/posts/:id`: give them different names when they mean different things. Your handlers do not change. An agent reads a page by calling its GET route's tool.
 
-The endpoint itself is outside your app's [global middleware](/middleware#composition): the request it makes to the route is the one that passes through it, once, like a person's request to the same route.
+The endpoint itself runs outside your app's [global middleware](/middleware#composition); each tool call dispatches through global middleware once, like a normal request.
 
 #### Names
 
@@ -144,13 +144,13 @@ A tool's name is generated from the method and pattern, for example `post_posts_
 
 A name is public: clients save it and directories list it. Moving a route renames its tool, so treat the pattern of a described route as you would a published URL.
 
-`route.tool` is what a route is called with: `route.tool.name()`, its `title` and `description`, whether it only reads, and whether it is destructive. A route with no description is no tool, so its `name()` throws.
+`route.tool` exposes a [described route's](/route#describe) metadata (`name()`, `title`, `description`, read-only, and destructive flags).
 
 #### Titles and hints
 
 A tool's `title`, which a client shows people, is the description's first sentence, so start with a short line such as "Delete a post" and put detail in a second sentence.
 
-A tool that only reads is marked `readOnlyHint`, and one that writes `destructiveHint`, since it may change or delete what is there, so a client may ask the person before calling it. A route that only adds says so with [`destructive: false`](/route#describe). A route that leaves the same result when it is called again with the same arguments, such as one that sets a value, says so with `idempotent: true`, so a client can retry it after a failure. A tool that reads always is.
+A tool that only reads is marked `readOnlyHint`, and one that writes `destructiveHint` unless [described](/route#describe) with `destructive: false` or `idempotent: true`. A tool that reads is always idempotent.
 
 #### Arguments
 
@@ -167,8 +167,8 @@ A tool's input schema combines the pattern's parameters, converted by `params` s
 | `.json(schema)`                | The value its schema describes; the route receives it as the JSON text a form would send              |
 | `Field.file()`                 | The file's `name`, an optional media `type`, and its contents as `text`, or as `base64` when not text |
 
-- A field's `label` is its `title`, so a terse name such as `dob` still reads as "Date of birth". What it is given with [`describe`](/schema#post-forms) is its `description`, never its `hint`, which is only for people.
-- A write updates only the arguments an agent gave, see [`result.updates`](/schema#update-a-record).
+- A field's `label` becomes its `title` and its [`describe`](/schema#post-forms) becomes its `description` (never its `hint`).
+- A write updates only the arguments an agent gave, via [`result.updates`](/schema#update-a-record).
 - The call's request is read into memory, so it is limited by the app's [`multipart.memory`](/app#multipart), 4MB by default.
 - A client may state the user's language. The route receives it as `Accept-Language`, as a person's browser sends it, and the `Content-Language` the route answers with is reported back to the client.
 
@@ -220,7 +220,7 @@ app.use(async (c, next) => {
 });
 ```
 
-The endpoint's own messages, such as `tools/list`, don't run the app's middleware.
+Endpoint messages like `tools/list` run outside [global middleware](/middleware#composition).
 
 #### Forms in a page
 
@@ -257,13 +257,13 @@ Instructions that name a route's tool are a function, as a route's [description]
 
 ### Sign in
 
-Pass `auth` to require agents to sign in. The user approves the agent once in the browser, and its tool calls then act as that user: `c.session()` returns their session. Global middleware sees that session too, on the request the endpoint makes to your route, so a [limiter](/middleware#rate-limiting) that counts each user counts an agent's calls for its user. The endpoints an agent signs in through, the OAuth metadata documents, `/oauth/authorize`, and `/oauth/token`, are outside global middleware too, like the MCP endpoint, so a check for a session there does not turn an agent away before it has signed in. Your consent page and its approve and deny posts are the signed-in user's own requests, and pass through global middleware as usual. Your login page is the one page such a check has to leave open, as it does for people.
+Pass `auth` to require agents to sign in. The user approves the agent once in the browser, and its tool calls then act as that user: `c.session()` returns their session in both global middleware and route handlers (so per-user [limiters](/middleware#rate-limiting) count agent calls too). Like the MCP endpoint, the OAuth discovery, authorize, and token endpoints run outside [global middleware](/middleware#composition), while your consent page and its approve/deny posts pass through it as the signed-in user's own requests. Your login page stays open as it does for people.
 
 ```ts
 const mcp = new Mcp({ instructions: "...", auth });
 ```
 
-The endpoint also mounts Auth's OAuth endpoints, and serves the protected resource metadata agents use to find them. Write the page where users approve agents at `/connect`, see [Auth agents](/auth#agents).
+The endpoint also mounts Auth's OAuth endpoints, and serves the protected resource metadata agents use to find them. Write the [consent page](/auth#agents) where users approve agents at `/connect`.
 
 ### Connect an agent
 
@@ -281,7 +281,7 @@ To see what an agent gets, connect one to these docs, which are an ovr app with 
 claude mcp add --transport http ovr https://ovrjs.com/mcp
 ```
 
-How clients we know of connect, as of November 2026:
+How clients connect:
 
 | Client           | How it connects                                                                     |
 | ---------------- | ----------------------------------------------------------------------------------- |

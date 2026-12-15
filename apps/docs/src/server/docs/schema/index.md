@@ -98,9 +98,9 @@ export const signup = Route.post("/signup")
 export const page = Route.get("/signup").use(() => <signup.Form />);
 ```
 
-`c.reject()` answers a submission's issues. A browser is sent back with a 303 to the form, which shows them, and an [agent's tool call](/agents#errors) gets a 422 that lists them. Like `c.redirect()`, it sets the response, so return it when nothing else should run.
+`c.reject()` answers a submission's issues: browsers redirect (`303`) back to the form with the errors shown, and [agent tool calls](/agents#errors) get a `422` listing them. Like `c.redirect()`, return it when nothing else should run.
 
-The route's `Form` renders the `<form>` _and_ the fields inside by default, and shows what a [refused submission](#a-refused-submission) sent. The button is labelled "Submit"; pass `submit` to change it, for example `<signup.Form submit="Sign up" />`.
+The route's `Form` renders the `<form>`, its fields, and a submit button (pass `submit="Sign up"` to change the label), and replays any [refused submission](#a-refused-submission):
 
 ```html
 <form action="/signup" method="POST" enctype="multipart/form-data">
@@ -118,21 +118,9 @@ The route's `Form` renders the `<form>` _and_ the fields inside by default, and 
 </form>
 ```
 
-Each field's `id` starts with the form's method and the address it posts to, named as a [tool](/route#describe) is, so two forms on a page never share one. Select fields by `name`.
+Each field's `id` is prefixed with the route's method and path so multiple forms on a page never collide; select fields by `name`. When a form is rendered on a different path than its route, its `action` appends a same-origin `_return` query parameter so refused submissions return to that page.
 
-A control is `required` when leaving it empty fails validation, so browsers and screen readers know before submitting, and agents reading the page as Markdown see it too. Fields made `.optional()` or given a `.default()` are not required. A lone `Field.checkbox()` never is, since unchecked is `false`, and neither are the boxes of `Field.checkboxes()`, where `required` would mean every box. Pass `required={false}` to leave it to the server, or add `novalidate` to the form to show only the server's messages.
-
-> Labels and legends default to the field `name`. Simple CSS such as `text-transform: capitalize` is often enough for the generated markup. Alternatively, give the field a label: `Field.text().label("Full Name")`.
-
-`describe` says what a value is, as a route's [`describe`](/route#describe) says what the route does. Any schema takes it, such as one in a route's [`params`](/route#parameters), and a field also shows it to people: `Field.url().label("URL").describe("An http or https address")`. People read it in a paragraph under the control, `<p data-description>`, which the control names in `aria-describedby`. Both reach [agents](/agents#tools) too: the label is the field's `title` and the description its `description` in its [JSON Schema](#json-schema), which an agent reads before it calls the tool. Use the `Description` part from [`form.component`](#lay-out-the-fields) to place it yourself.
-
-A description written to be complete for an agent can be more than a person needs under a control. `hint` is what people read in its place, and agents still read the description: `Field.number().describe("Weight in grams for cups and spoons. Empty for counts and liquids.").hint("For cups and spoons")`. An empty hint shows people nothing.
-
-`control` gives the field's control its attributes wherever it renders: `Field.text().control({ placeholder: "Harry Potter" })`. Attributes for one form are passed when it renders, `<form.Field name="name" autofocus />`.
-
-The form returns a refused submission to the page it is on. On a page with another address than the form's own, its action carries the page's address in a same-origin `_return` query param, such as `action="/signup?_return=%2Fjoin"`.
-
-> To share fields between routes, reuse the shape object, such as `.fields({ ...shape, note: Field.textarea() })`.
+### Field types
 
 | Field                                                                                  | Control                  | Value            |
 | -------------------------------------------------------------------------------------- | ------------------------ | ---------------- |
@@ -146,7 +134,15 @@ The form returns a refused submission to the page it is on. On a page with anoth
 | [`checkboxes(options)`](#choices)                                                      | Checkboxes               | An array of them |
 | [`list(field)`](#lists)                                                                | A row for each item      | An array         |
 
-A field takes the methods of its value's schema, such as `min()` and `optional()`, and those [constraints](#constraints) become attributes of its control.
+Fields inherit their value schema's methods (such as `min()` and `optional()`), and those [constraints](#constraints) become HTML attributes. To share fields between routes, spread the shape object: `.fields({ ...shape, note: Field.textarea() })`.
+
+### Labels, descriptions, and attributes
+
+- **`label(text)`** — sets the `<label>` or `<legend>` text (defaults to the field `name`) and the [JSON Schema](#json-schema) `title`.
+- **`describe(text)`** — describes the value for [agents](/agents#tools) (JSON Schema `description`) and renders `<p data-description>` linked via `aria-describedby` (place it yourself with `Description` from [`form.component`](#lay-out-the-fields)). Any schema takes `describe()`, including route [`params`](/route#parameters).
+- **`hint(text)`** — replaces `describe()` in the rendered `<p data-description>` for people while agents still read the full description (pass `""` to show nothing).
+- **`control(attrs)`** — sets default HTML attributes on the control wherever it renders, such as `Field.text().control({ placeholder: "Harry Potter" })`. Override for one form with `<form.Field name="name" autofocus />`.
+- **`required`** — added automatically when an empty value fails validation (omitted for `.optional()`, `.default()`, `Field.checkbox()`, and `Field.checkboxes()`). Pass `required={false}` or add `novalidate` on the form to leave checks to the server.
 
 ### Lay out the fields
 
@@ -259,7 +255,7 @@ People see each option as its value. To call one something else, give the option
 Field.select({ dinner: "Dinner", crockpot: "Slow cooker" });
 ```
 
-When the options are only known as the page renders, such as which of a recipe's own photos to publish, give a schema that checks each value instead, and pass the options to the field as it renders: the values, or an object of each value and its label. A label given as the form renders may be an element, such as `{ [photo.id]: <img src={photo.url} alt={photo.caption} /> }`, which agents read by its `alt`. A label with its own text beside the image should give the image `alt=""`, or both are read. The schema only checks the form of a value, so check that each one is the user's own in the handler.
+When options are only known at render time, pass a schema to validate each value and supply `options` when rendering (as an array or `{ value: label }` object, where labels may be JSX elements such as `<img alt="..." />`; add `alt=""` if text sits beside the image so agents don't read both). Always verify ownership in the handler.
 
 ```tsx
 const publish = Route.post("/recipes/:id/publish")
@@ -276,13 +272,10 @@ const publish = Route.post("/recipes/:id/publish")
 </publish.Form>;
 ```
 
-Agents see these as an array of the schema's values, such as UUIDs, without a fixed list.
-
-A radio or checkbox group renders a `<fieldset>`. Its description follows its legend, before the options. Attributes passed as it renders, such as `class` and `id`, are the fieldset's, and each box has what `control()` set.
-
-> An object lists keys that are whole numbers first, in number order, whatever order they were written in. Options whose values are numeric IDs are shown in that order.
-
-A select that may be left empty, one made `.optional()`, starts with an empty choice, since a browser otherwise chooses its first option. `placeholder` is that choice's text: `Field.select(meals).optional().control({ placeholder: "Any meal" })`. A select that must be chosen starts with the choice too when it has a `placeholder`, such as "Choose a meal", and the browser asks for another. Write the choice yourself in a layout made with `component`.
+- **Agents** see dynamic choices as values matching the schema without a fixed enum list.
+- **Fieldsets** — radio and checkbox groups render a `<fieldset>` with the description under its legend; render-time attributes apply to the fieldset while `control()` applies to each input.
+- **Empty `<select>` choice** — `.optional()` selects start with an empty option; set its text with `control({ placeholder: "Any meal" })` (which also adds a prompt choice to required selects).
+- **Numeric keys** — JavaScript objects order whole-number keys ascending first, so options keyed by numeric IDs render in numeric order.
 
 #### Many choices
 
@@ -318,15 +311,13 @@ const update = Route.post("/recipes/:id")
 	});
 ```
 
-A list renders a `<fieldset>` with a row for each item, and one empty row to add another. A list of several fields is a `<table>` in it, with a column for each field: its label is the column's heading, each cell has the control and its issue, and the fields' descriptions are listed once under the table. The table is in a `<div>` of its own, so a wide one can scroll sideways alone, such as `.wide > div { overflow-x: auto }`. A list's own description follows its legend, before the rows it explains, as a radio or checkbox group's does. Attributes passed to a list, such as `<save.Field name="ingredients" class="wide" />`, are its fieldset's, since it has no control of its own, as a group's are too: each box has what `control()` set. People clear a row to remove its item: a row left empty is left out, so nothing in a row is `required` in the browser, and the server checks each item that is filled. A list needs one item unless it is made `.optional()`, and `min()` and `max()` count its items, as they do for any array, such as `Field.checkboxes(tags).max(3)`.
+#### Rendering and rows
 
-Set how many rows a list shows with `control`, wherever it renders, or pass `rows` to one form, as with any field's attributes. A week's seven dinners are `Field.list(Field.select(id)).max(7).control({ rows: 7 })`, and an edit form with room to add is `<form.Field name="ingredients" rows={ingredients.length + 5} />`. Every item is always shown, and a list never shows more rows than its `max()`, so a full list has no empty row.
-
-Each control is named by its list and its place, `sides.0` or `ingredients.0.amount`, so every row's controls have their own `id` and an issue is shown on the cell it is about. The `values` given to a `Form` have a list's items as an array, as the route gets them.
-
-An invalid submission shows a list's rows again, with each issue on its cell. When the rows are too many to [keep](#a-refused-submission), the issue is shown under the list and says where it was, such as "Row 2, Ingredient: Required field", with the field's label.
-
-A list's `options` are those of each row's choices made from a schema, so a week's dinners show each recipe's title with no layout of their own:
+- **Markup** — a list renders a `<fieldset>` with one row per item plus an empty row to add another. Multi-field lists render a `<table>` inside a scrollable `<div>` (with field labels as headings, issues per cell, and descriptions once under the table). Attributes passed to `<form.Field>` apply to the `<fieldset>`, while `control()` applies to each input.
+- **Validation** — empty rows are ignored (so people remove an item by clearing its row, and browser `required` is omitted on row cells). A list requires at least one item unless `.optional()`; `min()` and `max()` bound the item count.
+- **Row count** — set visible rows with `control({ rows: 7 })` or per form with `<form.Field name="ingredients" rows={ingredients.length + 5} />`. Existing items are always shown, and rows never exceed `max()`.
+- **Names and issues** — controls are named by position (`sides.0`, `ingredients.0.amount`) so issues appear on the exact cell. If too many rows are submitted to [replay](#a-refused-submission), issues render under the list with their row and label (e.g. `Row 2, Ingredient: Required field`).
+- **Dynamic options** — pass `options` on `<form.Field>` to populate schema-backed choices in every row:
 
 ```tsx
 <form.Field
@@ -335,7 +326,11 @@ A list's `options` are those of each row's choices made from a schema, so a week
 />
 ```
 
-`form.component({ name: "ingredients" })` gives `Root`, `Legend`, `Description`, `Issue`, and `rows`, to lay a list out yourself. Each row is its field's component, or its fields' components by name. A row's control names its `Issue` in `aria-describedby`, but not its `Description`, since a layout shows a column's description once, not in every row:
+A list accepts any field except another list or a [streamed](#streaming) file (use `multiple()` for a single control that accepts multiple options or files).
+
+#### Custom layout and adding rows
+
+`form.component({ name: "ingredients" })` returns `Root`, `Legend`, `Description`, `Issue`, and `rows` (each row exposes its field component(s), linking controls to `Issue` via `aria-describedby`):
 
 ```tsx
 const Items = form.component({ name: "ingredients" });
@@ -353,7 +348,7 @@ const Items = form.component({ name: "ingredients" });
 </Items.Root>;
 ```
 
-A list has no script, so a person has the rows the page rendered, and saves to get more. To add a row in place, copy the last one: a row's controls are named by its place, and a place left out between two rows is fine. Give the list an `id` and render a button after it, hidden until the script runs:
+Lists ship no JavaScript—without a script, saving reveals a new empty row. To add rows in place, clone the last row and increment its index (gaps between indices are fine):
 
 ```html
 <button type="button" id="add" hidden>Add a row</button>
@@ -389,9 +384,7 @@ A list has no script, so a person has the rows the page rendered, and saves to g
 </script>
 ```
 
-A list of one field has a `<div>` for each row in place of a `<tr>`, `:scope > div`, and each row's label is its number, so set it too: `row.querySelector("label").textContent = rows.length + 1`. To write the script in JSX, keep its text in a string and render it with `<script type="module">{Render.raw({ markup: text })}</script>`, so its quotes and angle brackets are not escaped.
-
-A list takes any field but another list or a [streamed](#streaming) file. `multiple()` is a different thing: one control that takes several of its own options or files, not rows.
+Single-field lists use `:scope > div` instead of `tbody > tr` and number each row's `<label>` (`row.querySelector("label").textContent = rows.length + 1`). In JSX, embed the script with `<script type="module">{Render.raw({ markup: text })}</script>`.
 
 ## Constraints
 
@@ -448,9 +441,9 @@ When a route answers a submission's issues with `c.reject()`, it keeps them and 
 - `aria-invalid` and `aria-describedby` are set
 - the first invalid field has the focus
 
-Only the form it was sent to shows it. Another form on the page with the same fields, such as the one in the next row, keeps its own values. Forms are told apart by their address, and then by their hidden `values`, so a button in every row that posts to one address needs only its row's ID: `<add.Form values={{ recipe: recipe.id }} />`. The field must be a `Field.hidden()`: a field of another type is not what tells rows apart, even when it is rendered hidden. A hidden field has no control to mark, so what is wrong with it is shown by its issue alone.
+Only the submitted form replays its state—other forms on the page keep their own values. Forms sharing an action URL are distinguished by their `Field.hidden()` `values` (e.g. `<add.Form values={{ recipe: recipe.id }} />`). Hidden fields display issues without marking a control.
 
-A form on more than one page returns to the one it was sent from with `back`, on a submission that passed. A request that names no page, such as an agent's, has none:
+On a valid submission from a form shared across pages, `result.back` holds the page it was submitted from (`undefined` for agent calls):
 
 ```ts
 if (result.issues) return c.reject();
@@ -458,11 +451,11 @@ if (result.issues) return c.reject();
 return c.redirect(result.back ?? list.url(), 303);
 ```
 
-It is kept in a cookie, compressed, for an hour. Only the app's own host can set the cookie, no script can read it, and the address names it with a short ID, such as `?_form=3f9a2c1e`. So nothing a person typed is in an address, a history, or a log, and the page opened without the ID starts over. A file and a password are never kept.
+### Storage and page state
 
-A cookie holds about 4 KB, which is a long form once it is compressed: a recipe of 100 ingredients, its steps, and its notes. When there is more, values are left out, from the form's last field back, until it fits. The issues are kept, so the person sees what was wrong, but not what they typed in the fields left out. A list shows no more rows than its `max()`, and a row's hidden value, such as its ID, is the page's to give: a row keeps the one it was sent with when the page gives it too, so rows a person moved or removed keep their own, and otherwise has none, such as a row the person added.
-
-The form shows a refusal itself. For the page around it, `route.issues(c)` says whether a submission was refused, such as to open the `<details>` the form is in:
+- **Cookie storage** — refused state is stored compressed in a host-only, HTTP-only cookie for one hour and referenced by a short query ID (`?_form=3f9a2c1e`), so typed values never appear in URLs or logs and files/passwords are never stored.
+- **Size limit** — cookies hold ~4 KB compressed; if a form exceeds that, field values are trimmed from the last field back while keeping all issues. List rows keep their hidden IDs only when the page supplies them too.
+- **`route.issues(c)`** — lets surrounding page markup react to a refusal, such as keeping a `<details>` open (pass route params as `update.issues(c, { id })`):
 
 ```tsx
 const refused = await create.issues(c);
@@ -472,8 +465,6 @@ const refused = await create.issues(c);
 	<create.Form />
 </details>;
 ```
-
-A route with parameters takes them as its form does: `update.issues(c, { id })`.
 
 ## GET forms
 

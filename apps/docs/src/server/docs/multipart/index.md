@@ -91,7 +91,7 @@ c.multipart(options);
 
 ### Platform
 
-[`Request.formData`](https://developer.mozilla.org/en-US/docs/Web/API/Request/formData) is a built-in method to parse form data from any request, it **buffers all parts memory** when called. ovr's parser supports streaming and has memory and size guards to prevent abuse.
+[`Request.formData`](https://developer.mozilla.org/en-US/docs/Web/API/Request/formData) is a built-in method to parse form data from any request, it **buffers all parts in memory** when called. ovr's parser supports streaming and has memory and size guards to prevent abuse.
 
 ### Remix
 

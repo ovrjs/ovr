@@ -85,7 +85,7 @@ function NavLink(props: { href: string; children: JSX.Element }, c: Context) {
 <NavLink href="/posts">Posts</NavLink>;
 ```
 
-It reads the request, with `req`, `ip`, `url`, `params`, `route`, `session()`, `memo()`, and `cookie.get()`. By the time a component runs the response has started, so a header, a cookie, or a redirect from one would be lost, and a component's `Context` has no way to make them: it is a type error. The route's own `c`, a [`Middleware.Context`](/middleware#context), is the one that answers.
+It reads the request, with `req`, `ip`, `url`, `params`, `route`, `mcp`, `session()`, `memo()`, and `cookie.get()`. By the time a component runs the response has started, so a header, a cookie, or a redirect from one would be lost, and a component's `Context` has no way to make them: it is a type error. The route's own `c`, a [`Middleware.Context`](/middleware#context), is the one that answers.
 
 To take a component as a value, such as a prop that is one, type it with `JSX.Component`. A component fits it whether or not it reads the context.
 
@@ -124,9 +124,7 @@ async function Byline(props: { user: string }, c: Context) {
 
 Different components share the same way, when each calls `c.memo(userOf)`. So does the route through its own `c`, so what it reads to decide a redirect is not read again by the page. Nothing is kept for the next request.
 
-Functions like `userOf` are the app's data layer: define each once, in a module of their own in a larger app, and call them from routes and components alike. See [Pages](/pages#data-functions).
-
-Results are kept by the function and its arguments, compared as a `Map` compares its keys. Define the function once, outside of the component, and give it IDs and other plain values: a function or an object made for the call never matches an earlier one. A promise is shared as it is, so components that render at the same time wait for one read.
+Define these functions once, outside any component, as your app's [data functions](/pages#data-functions). Results are kept by the function and its arguments, compared as a `Map` compares its keys, so pass IDs and other plain values: a function or object created per call never matches an earlier one. A promise is shared as it is, so components that render at the same time wait for one read.
 
 Call it with the same arguments everywhere, written out. `userOf(id)` and `userOf(id, null)` are two reads, even when the second parameter defaults to `null`.
 
@@ -294,7 +292,7 @@ const md = await new Render(
 // Read the [docs](https://example.com/docs).
 ```
 
-Text is escaped, so a page's content, such as a user's comment, cannot write Markdown of its own. Each block, such as a paragraph or a list, is written once it closes, so a stream still sends the page as it renders. When the element has a `<main>`, only its contents are written; without one a `<main>` could still follow, so the page is written when it ends. Scripts, styles, and hidden elements are left out, forms are described by their fields, and links resolve against `base`. Raw markup from `Render.raw` is written as it is, since Markdown can contain HTML. A form in a table's cell that is only a button is written in the cell, one with fields after the table, and an element that holds blocks, such as a custom element around a card, is read as a container.
+Text is escaped so user content cannot inject Markdown, links resolve against `base`, and each block streams as it closes. `<main>`, forms, hidden elements, and `Render.raw` follow the [Markdown](/agents#markdown) rules.
 
 ## Raw
 

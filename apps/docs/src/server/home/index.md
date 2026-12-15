@@ -174,7 +174,7 @@ Browsers are [built for streaming](https://developer.mozilla.org/en-US/docs/Web/
 - [Streaming first](/render#parallelization): components render in parallel and stream in order, and uploads are parsed as they arrive.
 - [Postgres](/database): tables, typed queries, and migrations.
 - [Passkey sign-in](/auth): for people, and for the agents they approve.
-- [Runs anywhere](/get-started#compatibility): no dependencies and no state in memory, so any fetch runtime, and any instance, can answer a request.
+- [Runs anywhere](/get-started#compatibility): no runtime dependencies and no state in memory, so any fetch runtime, and any instance, can answer a request.
 
 ## Get started
 
@@ -184,8 +184,8 @@ npm i ovr
 
 These docs are an ovr app. Connect your agent to them:
 
-```bash
-claude mcp add --transport http ovr https://ovrjs.com/mcp
+```txt
+https://ovrjs.com/mcp
 ```
 
 [Weeknights](https://weeknights.org), a recipe book and meal planner, is built with ovr.

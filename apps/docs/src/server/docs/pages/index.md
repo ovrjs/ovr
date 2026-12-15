@@ -80,28 +80,12 @@ async function Reply(props: { post: string }, c: Context) {
 - **A part goes on any page.** `<Comments post={id} />` works wherever there is a post's ID, with no change to that page's route.
 - **Agents get the same parts.** A page read as [Markdown](/agents#markdown) renders the same components.
 
-## Compared to reading in the route
+## Why not load everything in the route?
 
-A route can read everything first and pass the data down, as a loader does in other frameworks:
+In frameworks built around route loaders, the route awaits every query up front (such as `Promise.all([postOf(id), commentsOf(id)])`) and passes the results down as props. That works in ovr too, at two costs:
 
-```tsx
-const page = Route.get("/posts/:id").use(async (c) => {
-	const [[post], comments] = await Promise.all([
-		postOf(c.params.id),
-		commentsOf(c.params.id),
-	]);
-	if (!post) return c.text("Not found", 404);
-
-	return (
-		<Layout title={post.title}>
-			<Post post={post} />
-			<Comments comments={comments} />
-		</Layout>
-	);
-});
-```
-
-It works, at two costs. Nothing is sent until the slowest read is done. And the route has to know what every part needs, so a part can't go on another page without that page's route reading for it too.
+- **Nothing streams until the slowest read finishes.** The browser waits for comments before it even receives `<head>` or the post.
+- **Routes and components stay coupled.** Putting `<Comments />` on another page means updating that page's route to read comments as well.
 
 ## Props are IDs
 

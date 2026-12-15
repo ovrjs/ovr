@@ -57,7 +57,7 @@ For each request, ovr creates a `Context` object _(abbreviated as `c` in these d
 
 There are two types for it, for a function of your own that takes one:
 
-- `Context` reads the request: `req`, `ip`, `url`, `params`, `route`, `session()`, `memo()`, and `cookie.get()`. It is what a [component](/render#context) is given.
+- `Context` reads the request: `req`, `ip`, `url`, `params`, `route`, `mcp`, `session()`, `memo()`, and `cookie.get()`. It is what a [component](/render#context) is given.
 - `Middleware.Context` is the one a middleware is given, which can also answer the request: set headers and cookies, redirect, and parse the body.
 
 ```ts
@@ -131,7 +131,7 @@ Route.get("/api/:id").use((c) => {
 });
 ```
 
-A POST route answers its form's issues with `c.reject(messages)`: back to the form for a browser, a 422 for an agent. See [Schema](/schema#errors-after-parsing).
+A POST route answers [errors after parsing](/schema#errors-after-parsing) with `c.reject(messages)`: back to the form for a browser, a 422 for an agent.
 
 ### Return value
 
@@ -201,10 +201,10 @@ Every app should have the second: without it, a request nothing answers is an em
 
 ovr does not catch what your code throws, and it never logs. Without the first middleware an error leaves `app.fetch`, where your server logs it and answers 500, so reporting the error is yours to do in the `catch`.
 
-- A request body the client got wrong is not an error of your app's: the route's [413, 415, or 400](/schema#protections) is answered before this middleware, which sees only the response.
-- An error thrown while a page streams, such as in an async component, comes after the response has started, so it ends the stream instead of reaching the middleware. See [errors while a page streams](/pages#errors-while-a-page-streams) for what to keep in the route.
-- An error in the [MCP endpoint](/agents#mcp) itself or in an agent's sign-in, such as the database failing while it checks a token, is outside global middleware, so it leaves `app.fetch` for your server to report.
-- Both pages are written as Markdown for a request that asks for it, and through [MCP](/agents#tools) an agent receives the protocol's internal error in place of your error page.
+- A bad multipart body is answered with [413, 415, or 400](/schema#protections) before reaching this middleware.
+- An [error thrown while a page streams](/pages#errors-while-a-page-streams) ends the stream instead of reaching this middleware.
+- An error in the [MCP endpoint](/agents#mcp) or agent sign-in runs outside global middleware and leaves `app.fetch` for your server to report.
+- Both pages render as [Markdown](/agents#markdown) when requested; through [MCP](/agents#errors) an agent receives an internal error instead of your error page.
 
 ## Rate limiting
 
@@ -242,7 +242,7 @@ Without `key`, a limiter counts each client IP, which your server passes with [`
 - **Over the limit** the response is a 429 with `Retry-After`.
 - **Every server counts together**, since the buckets are in your database. A request that can't be counted, such as when the database is down, is not let through: it throws, and your error handling sees it.
 - **The first argument names the buckets.** Give each limiter its own name, and keep it across deploys, since a new name starts everyone with a full budget.
-- **Agents are counted as people are**, by the requests that reach your routes: the [MCP endpoint](/agents#mcp) makes one for each [tool call](/agents#tools). It does not count the endpoint's own requests, such as listing tools.
+- **Agents are counted as people are**, on the route requests the [MCP endpoint](/agents#tools) dispatches (not endpoint messages like `tools/list`).
 - **`await limiter.check(c, scope)`** checks without the middleware, and returns `true` or the `Date` to retry at. Each scope has its own budget.
 
 Buckets are stored in `Limiter.table`, named `rate_limits`. Include it in your database's tables, and [`database.migrate()`](/database#migrate) creates it. `Auth.tables` already includes it.

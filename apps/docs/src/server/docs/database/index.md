@@ -106,46 +106,9 @@ const feed = await database.sql`
 
 ### In a component
 
-A query can run in the [component](/render#async-components) that shows its rows, so a part of a page reads for itself wherever it is put:
-
-```tsx
-async function Posts(props: { author: string }) {
-	const posts = await database.sql`
-		SELECT * FROM ${database.posts}
-		WHERE ${database.posts.columns.author} = ${props.author}
-	`.parse(database.posts);
-
-	return (
-		<ul>
-			{posts.map((post) => (
-				<li>{post.title}</li>
-			))}
-		</ul>
-	);
-}
-```
-
-When more than one part of a page needs the same rows, write the query as a function and call it through [`c.memo`](/render#shared-reads), which runs it once for the request:
-
-```tsx
-import type { Context } from "ovr";
-
-const userOf = (id: string) =>
-	database.sql`
-		SELECT * FROM ${database.users}
-		WHERE ${database.users.columns.id} = ${id}
-	`.parse(database.users);
-
-async function Byline(props: { author: string }, c: Context) {
-	const [author] = await c.memo(userOf)(props.author);
-
-	return <p>By {author?.name ?? "someone"}</p>;
-}
-```
+Queries can run directly in [async components](/render#async-components), and shared reads can be wrapped in functions called with [`c.memo`](/render#shared-reads) so each runs once per request, following how [pages](/pages) split work between routes and components.
 
 A query is a `Database.Query` of its rows, such as `Database.Query<User>`, for a function whose return type you write out.
-
-[Pages](/pages) covers what a route reads and what its components do.
 
 ### Conditions
 
@@ -155,6 +118,15 @@ Write conditions in SQL. For optional filters, nest a query when the filter appl
 const posts = await database.sql`
 	SELECT * FROM ${database.posts} WHERE true
 	${author ? database.sql`AND ${database.posts.columns.author} = ${author}` : database.sql``}
+`.parse(database.posts);
+```
+
+To match a list of values instead of `IN (...)`, pass an array to Postgres's `ANY`:
+
+```ts
+const posts = await database.sql`
+	SELECT * FROM ${database.posts}
+	WHERE ${database.posts.columns.id} = ANY(${ids})
 `.parse(database.posts);
 ```
 
