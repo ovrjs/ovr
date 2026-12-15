@@ -37,7 +37,7 @@ const update = Route.post("/posts/:id")
 - **`Form` is not exported.** The route no longer has the form's `parse`, `shape`, `names`, `parts`, `extend`, `pick`, and `omit`, and `Form.from()` and `Route.Schema` are removed. To share fields, reuse the shape object, typed `Field.Shape`. Parsed fields are typed `Field.Parse.Data<typeof shape>`.
 - **Rendering:** `<route.Form />` renders every field and a submit button. To lay the fields out, give it a function child, which is given `Field`, `Fields`, `component({ name })`, `issues`, and `values`. `route.Field`, `route.Fields`, and `route.component()` are removed. A component shared by routes takes those parts, typed `Field.Bound<typeof fields>`.
 - **Refused submissions:** delete each `.persist()` and `state={...}`. The form reads the request itself, and every field keeps what was sent, except a file and a password. What was sent is kept for an hour in an HttpOnly cookie, where it was in the URL.
-- **Answering issues:** `return c.reject()` answers a submission's issues, a 303 back to the form for a browser and a 422 listing them for an agent. `result.search` is removed.
+- **Answering issues:** `return c.reject()` synchronously answers a POST submission's issues—a 303 back to the form for a browser and a 422 listing them for an agent (calling it on a `Route.get` is a type error; GET forms answer issues with a 422 and the page). `result.search` is removed.
 - **Attributes:** the object each field took is removed. `Field.text({ label: "Name", placeholder: "Ross" })` is `Field.text().label("Name").control({ placeholder: "Ross" })`.
 - **Many values:** `Field.file().multiple()` and `Field.select(options).multiple()` replace `Field.files()` and `Field.multiselect(options)`.
 - **Choices:** a field's choices are its `options`, where they were `values`.
@@ -68,4 +68,4 @@ const update = Route.post("/posts/:id")
 - **Pickers:** a date, datetime, month, week, time, or color field checks its value's format, and that a date is a real day. Before, any text passed.
 - **Numbers:** a number field takes only decimal text, and rejects integers beyond `Number.MAX_SAFE_INTEGER` instead of rounding them.
 - **Back:** a submission that passed has `back`, the page its form was sent from, to redirect to when the form is on more than one page.
-- **Streamed files:** a `stream()` file is checked by its name and type before its body is read, each file of a `multiple()` field on its own. A field takes one file, or with `multiple()` as many as its `max()`, and more throw a `Multipart.Limit` from the stream.
+- **Streamed files:** a `stream()` file is checked by its name and type before its body is read, each file of a `multiple()` field on its own, and a refused form stops reading the upload early. A field takes one file, or with `multiple()` as many as its `max()`, and more throw a `Multipart.Limit` from the stream.

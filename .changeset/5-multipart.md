@@ -27,4 +27,4 @@ const parts = c.multipart();
 - **Empty names:** `data()` keeps a field with an empty name, as `request.formData()` does.
 - **Other servers:** form submissions work on servers that pass their own request object, such as srvx.
 - **Skipped parts:** the parser skips the rest of a part its reader stopped reading.
-- **Memory:** a body read whole is no longer held twice as it is joined.
+- **Memory:** a body read whole is no longer held twice as it is joined, and the scratch buffer is allocated lazily (4 KiB for small forms instead of 65 KiB upfront).

@@ -21,6 +21,7 @@ const create = Route.post("/posts").fields({ title }).use(handler);
 - **Encoding:** `url()`, `Anchor`, `Form`, and `Button` encode parameter values, and handlers get matched parameters decoded: `/api/a%20b` gives `"a b"`. Apps that encode or decode parameters themselves should stop.
 - **Request data:** PUT, PATCH, and DELETE routes with fields read them from the body, where they read the URL.
 - **Redirects:** `c.redirect(route)` takes only a route without parameters; use `route.url({ params })` for one with them.
+- **JSON:** `c.json()` rejects values JSON writes as nothing (`undefined`, functions, symbols, and `bigint`) at the type level.
 - **Types:** `Middleware.Context.Cookie.Options` is `Context.Cookie.Options`.
 - **Runtimes:** ovr supports the latest Node.js LTS release and current browsers.
 
@@ -29,6 +30,7 @@ const create = Route.post("/posts").fields({ title }).use(handler);
 - **`route.params(schemas)`** checks and converts pattern parameters before the middleware runs, types `c.params` with the converted values, and answers 404 when one fails.
 - **`route.describe(text, options)`** makes the route a tool for AI agents, see the agents entry.
 - **`c.ip`** is the client's IP, passed by the server as `app.fetch(request, { ip })`.
+- **`c.mcp`** is `true` when an agent calls the route as an MCP tool.
 - **`c.memo(fn)`** returns `fn`, run once for each set of arguments for the rest of the request, so components that read the same rows query once.
 - **`c.markdown(source)`** answers with Markdown.
 - **`Context`** is exported: the part of a middleware's context that reads the request, without the methods that answer it. Components are given it, see the rendering entry.

@@ -267,18 +267,18 @@ The endpoint also mounts Auth's OAuth endpoints, and serves the protected resour
 
 ### Connect an agent
 
-Point an MCP client at the endpoint:
+Point an MCP client at the endpoint URL:
 
-```bash
-claude mcp add --transport http posts https://example.com/mcp
+```txt
+https://example.com/mcp
 ```
 
-With `auth`, the agent opens your sign-in page in the browser, then your consent page, and returns once the user allows it. To sign in to an app running locally, connect to its HTTPS address, such as `https://localhost:5173/mcp`. A command-line agent built on Node.js may not trust your local certificate the way your browser does; set `NODE_EXTRA_CA_CERTS` to the certificate's file, or its certificate authority's, when you start it.
+With `auth`, the agent opens your sign-in page in the browser, then your consent page, and returns once the user allows it. To sign in to an app running locally, connect to its HTTPS address, such as `https://localhost:3000/mcp`. A command-line agent built on Node.js may not trust your local certificate the way your browser does; set `NODE_EXTRA_CA_CERTS` to the certificate's file, or its certificate authority's, when you start it.
 
 To see what an agent gets, connect one to these docs, which are an ovr app with an MCP endpoint:
 
-```bash
-claude mcp add --transport http ovr https://ovrjs.com/mcp
+```txt
+https://ovrjs.com/mcp
 ```
 
 How clients connect:

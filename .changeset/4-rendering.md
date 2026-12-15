@@ -32,7 +32,7 @@ Render.escape({ attr: text });
 - **Text for one audience:** `Render.raw({ markup, markdown })` renders the markup on pages and the Markdown for agents. `Render.escape({ markdown })` escapes text put into it.
 - **Component context:** a component is given the request's `Context` as its second argument, so a page no longer passes `c` down. A render made outside a request takes it as the `context` option.
 - **`JSX.Component<Props>`** types a component taken as a value.
-- **Speed:** a page renders to HTML about 9 times faster. A request for a small page through `app.fetch` goes from about 4,700 to 37,000 a second.
+- **Speed and memory:** a page renders to HTML over 12 times faster (with single-text elements rendered as one chunk and synchronous/leaf array children fast-pathed), streamed arrays clear finished items mid-stream for ~27% lower peak live memory, and Markdown rendering stops after `</main>` and skips `<svg>`/`<script>` contents.
 
 **Fixed**
 

@@ -1,5 +1,0 @@
----
-"ovr": patch
----
-
-`auth.login(c, user, { passkey: false })` lets the session allow an agent on the consent page without a passkey, for an account with none, such as an app directory's reviewer's sample account. Once the account has a passkey, Allow asks for it.
