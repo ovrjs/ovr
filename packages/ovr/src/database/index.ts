@@ -1,4 +1,4 @@
-import { Schema, append, exact } from "../schema/index.js";
+import { Schema, exact } from "../schema/index.js";
 import { Column, Table } from "../table/index.js";
 
 export namespace Database {
@@ -307,13 +307,13 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 		const issues: Schema.Issue[] = [];
 
 		for (let i = 0; i < rows.length; i++) {
-			const row = decode ? decode(rows[i]) : rows[i];
-			const result = this.#schema.parse(row);
+			const result = this.#schema.parse(decode ? decode(rows[i]) : rows[i]);
 
 			if (result.issues) {
-				// re-run with row index path only when invalid
-				const indexed = this.#schema.parse(row, [i]);
-				if (indexed.issues) append(issues, indexed.issues);
+				for (const issue of result.issues)
+					issues.push(
+						new Schema.Issue(issue.expected, [i, ...issue.path], issue.message),
+					);
 			} else data.push(result.data);
 		}
 
@@ -1142,8 +1142,17 @@ class Base<T extends readonly Table.Any[]> {
 					for (let i = 0; i < rawRows.length; i++) {
 						const result = insert.parse(rawRows[i]);
 						if (result.issues) {
-							const indexed = many ? insert.parse(rawRows[i], [i]) : result;
-							throw indexed;
+							if (!many) throw result;
+							throw new Schema.AggregateIssue(
+								result.issues.map(
+									(issue) =>
+										new Schema.Issue(
+											issue.expected,
+											[i, ...issue.path],
+											issue.message,
+										),
+								),
+							);
 						}
 						list[i] = result.data;
 					}

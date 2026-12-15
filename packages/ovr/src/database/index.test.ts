@@ -297,6 +297,52 @@ describe("sql", () => {
 		]);
 	});
 
+	test("query and batch insert validate each invalid row once", async () => {
+		let queryCalls = 0;
+		const querySchema = Schema.object({
+			name: Schema.string().refine(() => ++queryCalls > 1, "Failed once"),
+		});
+		const pool: Database.Pool = {
+			async query() {
+				return { rows: [{ name: "a" }] };
+			},
+			async connect() {
+				throw new Error("unused");
+			},
+		};
+		const queryDb = new Database(pool, []);
+
+		let queryError: unknown;
+		try {
+			await queryDb.sql`SELECT 'a' AS name`.parse(querySchema);
+		} catch (error) {
+			queryError = error;
+		}
+		expect(queryError).toBeInstanceOf(Schema.AggregateIssue);
+		expect(
+			(queryError as Schema.AggregateIssue).issues.map((i) => i.path),
+		).toEqual([[0, "name"]]);
+		expect(queryCalls).toBe(1);
+
+		let insertCalls = 0;
+		const items = new Table("items", {
+			name: Schema.string().refine(() => ++insertCalls > 1, "Failed once"),
+		});
+		const insertDb = new Database(pool, [items]);
+
+		let insertError: unknown;
+		try {
+			insertDb.sql.values(insertDb.items, [{ name: "a" }]);
+		} catch (error) {
+			insertError = error;
+		}
+		expect(insertError).toBeInstanceOf(Schema.AggregateIssue);
+		expect(
+			(insertError as Schema.AggregateIssue).issues.map((i) => i.path),
+		).toEqual([[0, "name"]]);
+		expect(insertCalls).toBe(1);
+	});
+
 	test("values accepts any array of rows, and rejects an empty one", () => {
 		const rows: { id: number; author: string; title: string }[] = [
 			{ id: 1, author: crypto.randomUUID(), title: "One" },
