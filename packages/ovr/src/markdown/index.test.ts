@@ -275,6 +275,46 @@ describe("Markdown", () => {
 		);
 	});
 
+	test("a plain link is written as the URL it parses to", async () => {
+		const hrefs = [
+			"/a/b-c.png?x=1&y=/z#top",
+			"/a/../b",
+			"/a/./b",
+			"/.well-known/x",
+			"/a?",
+			"/a#",
+			"/%41 b",
+			"//cdn.test/x",
+			"https://a.test/x.y/z",
+			"https://a.test",
+			"https://A.test/x",
+			"https://a.test:443/x",
+			"https://1.2/x",
+			"https://xn--a/x",
+		];
+		for (const base of [
+			"https://example.com/blog/",
+			"http://ann:pw@example.com:81/blog",
+			"mailto:ann@example.com",
+			"not a base",
+		])
+			for (const href of hrefs)
+				expect(await md(h("a", { href }, "A"), { base })).toBe(
+					URL.canParse(href, base)
+						? `[A](${new URL(href, base).href})\n`
+						: "A\n",
+				);
+
+		for (const href of hrefs) {
+			const url = URL.parse(href, "https://none.invalid");
+			expect(await md(h("a", { href }, "A"))).toBe(
+				url
+					? `[A](${url.href.replace("https://none.invalid", "").replace(/[?#]$/, "")})\n`
+					: "A\n",
+			);
+		}
+	});
+
 	test("code blocks keep whitespace and their language", async () => {
 		expect(
 			await md(

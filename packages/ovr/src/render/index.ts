@@ -7,7 +7,6 @@ import {
 } from "../markdown/index.js";
 import {
 	Chunk as ChunkClass,
-	Group,
 	Markup,
 	Renderer,
 	Source,
@@ -136,11 +135,19 @@ export class Render {
 		return this.#element;
 	}
 
-	/** @returns What renders the element a step at a time, Markdown a block at a time */
-	#steps() {
+	/**
+	 * @param text Each step of markup is as much text as is ready, instead of a
+	 * chunk
+	 * @returns What renders the element a step at a time, Markdown a block at a time
+	 */
+	#steps(text?: boolean) {
 		return this.#markdown
 			? new Blocks(this.#element, this.#options)
-			: new Renderer(this.#element, this.#options?.raw, this.#options?.context);
+			: new Renderer(this.#element, {
+					raw: this.#options?.raw,
+					context: this.#options?.context,
+					text: text === true,
+				});
 	}
 
 	/** @yields Strings of the render, as the element resolves */
@@ -148,7 +155,7 @@ export class Render {
 		const steps = this.#steps();
 
 		try {
-			for (let result: Step | string; (result = steps.step());) {
+			for (let result: Step; (result = steps.step());) {
 				if (typeof result === "string") yield result;
 				else if (result instanceof ChunkClass) yield result.toString();
 				else await result;
@@ -165,7 +172,7 @@ export class Render {
 	 * @returns `ReadableStream` of the render
 	 */
 	stream() {
-		const render = this.#steps();
+		const render = this.#steps(true);
 		// `highWaterMark` defaults to 1
 		// https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream/ReadableStream#highwatermark
 		// setting this ensures at least a small buffer is maintained if the
@@ -189,7 +196,7 @@ export class Render {
 				// `pull` ensures backpressure and cancelled requests stop the render
 				async pull(c) {
 					let text = "";
-					let result: ReturnType<typeof render.step>;
+					let result: Step;
 
 					try {
 						if (wait) {
@@ -248,22 +255,19 @@ export class Render {
 	 * @returns The render, concatenated
 	 */
 	async string() {
-		const steps = this.#steps();
-		const chunks: ChunkClass[] = [];
+		const steps = this.#steps(true);
 		let text = "";
 
 		try {
-			for (let result: Step | string; (result = steps.step());) {
+			for (let result: Step; (result = steps.step());) {
 				if (typeof result === "string") text += result;
-				else if (result instanceof ChunkClass) chunks.push(result);
 				else await result;
 			}
 		} finally {
 			await steps.close();
 		}
 
-		// markup is written once every chunk is rendered, as a group of them is
-		return this.#markdown ? text : new Group(chunks).toString();
+		return text;
 	}
 
 	/**

@@ -1,23 +1,23 @@
-export const bytes = 160376;
-export const kb = 160.38;
+export const bytes = 163058;
+export const kb = 163.06;
 
-export const App = { bytes: 75017, kb: 75.02 } as const;
+export const App = { bytes: 77125, kb: 77.13 } as const;
 
-export const Auth = { bytes: 121428, kb: 121.43 } as const;
+export const Auth = { bytes: 123067, kb: 123.07 } as const;
 
 export const Database = { bytes: 26978, kb: 26.98 } as const;
 
-export const Field = { bytes: 33492, kb: 33.49 } as const;
+export const Field = { bytes: 34909, kb: 34.91 } as const;
 
-export const Limiter = { bytes: 19326, kb: 19.33 } as const;
+export const Limiter = { bytes: 19491, kb: 19.49 } as const;
 
-export const Mcp = { bytes: 62841, kb: 62.84 } as const;
+export const Mcp = { bytes: 65045, kb: 65.05 } as const;
 
-export const Multipart = { bytes: 8282, kb: 8.28 } as const;
+export const Multipart = { bytes: 8889, kb: 8.89 } as const;
 
-export const Render = { bytes: 22507, kb: 22.51 } as const;
+export const Render = { bytes: 24079, kb: 24.08 } as const;
 
-export const Route = { bytes: 49315, kb: 49.32 } as const;
+export const Route = { bytes: 50951, kb: 50.95 } as const;
 
 export const Schema = { bytes: 12885, kb: 12.89 } as const;
 

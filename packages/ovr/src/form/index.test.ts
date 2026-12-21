@@ -2618,3 +2618,56 @@ describe("a list", () => {
 		Field.list(Field.text()).control({ class: "wide" });
 	});
 });
+
+test("text fields read the same whether or not they arrive whole", async () => {
+	const form = () =>
+		new Form({
+			title: Field.text(),
+			body: Field.textarea(),
+			"a;b": Field.text(),
+			photo: Field.file(),
+		});
+	const field = (header: string, value: string) =>
+		`--B\r\n${header}\r\n\r\n${value}\r\n`;
+	const body = new TextEncoder().encode(
+		[
+			field('Content-Disposition: form-data; name="title"', "\ufeffCafé"),
+			field('content-disposition: form-data; name="body"', "a\r\n--Cee\r\nb"),
+			// not as a browser writes them, so read as parts
+			field('Content-Disposition:form-data;name="a;b"\r\nX-Y: z', "c"),
+			field(
+				'Content-Disposition: form-data; name="photo"; filename="p.txt"\r\nContent-Type: text/plain',
+				"file",
+			),
+			"--B--",
+		].join(""),
+	);
+
+	for (const size of [body.length, 64, 7, 1]) {
+		let at = 0;
+		const result = await form().parse(
+			new Multipart(
+				new Request("http://localhost", {
+					method: "POST",
+					headers: { "content-type": "multipart/form-data; boundary=B" },
+					body: new ReadableStream({
+						pull(c) {
+							if (at >= body.length) return c.close();
+							c.enqueue(body.slice(at, (at += size)));
+						},
+					}),
+					// @ts-expect-error - streaming
+					duplex: "half",
+				}),
+			),
+		);
+
+		if (result.issues) throw new Error(String(result.issues));
+		expect(result.data).toMatchObject({
+			title: "Café",
+			body: "a\r\n--Cee\r\nb",
+			"a;b": "c",
+		});
+		expect(await result.data.photo.text()).toBe("file");
+	}
+});

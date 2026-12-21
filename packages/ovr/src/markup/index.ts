@@ -36,6 +36,15 @@ export class Tag extends Chunk {
 	/** An attribute name, which cannot end its tag or start another attribute */
 	static readonly #attributeName = /^[^\s\p{Cc}"'<>/=]+$/u;
 
+	/**
+	 * Attribute names already checked: what is written before the value, and
+	 * whether the value is a URL, or `null` for a name that is left out
+	 */
+	static readonly #attributes = new Map<
+		string,
+		{ readonly start: string; readonly url: boolean } | null
+	>();
+
 	/** Attributes whose URL a browser follows or loads */
 	static readonly #urls = new Set([
 		"href",
@@ -76,39 +85,68 @@ export class Tag extends Chunk {
 		const { name, props } = this;
 		if (!props) return `</${name}>`;
 
-		// faster to concatenate attributes than to yield them as separate chunks
-		let opening = name;
+		return Tag.start(Tags.get(name), props);
+	}
+
+	/**
+	 * @param key Attribute name
+	 * @returns How the attribute is written, `null` if it is left out
+	 */
+	static #attribute(key: string) {
+		let attribute = Tag.#attributes.get(key);
+
+		if (attribute === undefined) {
+			// a name that would break the tag, such as a key of an object from a
+			// user spread into props, is left out
+			attribute = Tag.#attributeName.test(key)
+				? { start: ` ${key}="`, url: Tag.#urls.has(key.toLowerCase()) }
+				: null;
+			// names can come from a user, so not every one is kept
+			if (Tag.#attributes.size < 1024) Tag.#attributes.set(key, attribute);
+		}
+
+		return attribute;
+	}
+
+	/**
+	 * @param tags How the element's tags are written
+	 * @param props Props of the element
+	 * @returns Markup of its start tag
+	 */
+	static start(tags: Tags, props: JSX.Props) {
+		let start = tags.start;
 
 		for (const key in props) {
 			// more memory efficient to skip children instead of destructuring and
-			// using ...rest. A name that would break the tag, such as a key of an
-			// object from a user spread into props, is left out
-			if (key === "children" || !Tag.#attributeName.test(key)) continue;
+			// using ...rest
+			if (key === "children") continue;
 
 			const value = props[key];
+			const type = typeof value;
 
-			if (value === true) {
-				// just put the key without the value
-				opening += ` ${key}`;
-			} else if (typeof value === "string") {
+			if (type === "string") {
+				const attribute = Tag.#attribute(key);
 				// a link that runs script, such as a website a user gave, is left out
-				if (!(
-					value.includes(":") &&
-					Tag.#urls.has(key.toLowerCase()) &&
-					Tag.#script.test(value)
-				))
-					opening += ` ${key}="${Markup.escape(value, true)}"`;
-			} else if (typeof value === "number" || typeof value === "bigint") {
-				opening += ` ${key}="${value}"`;
+				if (
+					attribute &&
+					!(
+						attribute.url &&
+						(value as string).includes(":") &&
+						Tag.#script.test(value as string)
+					)
+				)
+					start += attribute.start + Markup.escape(value as string, true) + '"';
+			} else if (type === "number" || type === "bigint") {
+				const attribute = Tag.#attribute(key);
+				if (attribute) start += attribute.start + String(value) + '"';
+			} else if (value === true && Tag.#attribute(key)) {
+				// just put the key without the value
+				start += ` ${key}`;
 			}
 			// otherwise, don't include the attribute
 		}
 
-		return name === "html"
-			? `<!doctype html><${opening}>`
-			: name === "xml"
-				? `<?${opening}?>`
-				: `<${opening}>`;
+		return start + tags.end;
 	}
 }
 
@@ -175,17 +213,20 @@ export class Group extends Chunk {
 	}
 }
 
-/** Tag names and closing tags shared by both renderers. */
+/** How the tags of a name are written, shared by every render. */
 class Tags {
-	/** End tags by name, shared by every render */
-	static readonly ends = new Map<string, Tag>();
+	/** Tags by name */
+	static readonly #names = new Map<string, Tags>();
+
+	/** A tag name, which cannot end its tag or start a comment */
+	static readonly #valid = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
 
 	/**
 	 * HTML tags that do not require a closing tag.
 	 *
 	 * [MDN Reference](https://developer.mozilla.org/en-US/docs/Glossary/Void_element#self-closing_tags)
 	 */
-	static readonly voids = new Set([
+	static readonly #voids = new Set([
 		"area",
 		"base",
 		"br",
@@ -201,6 +242,50 @@ class Tags {
 		"wbr",
 		"xml",
 	]);
+
+	/** Start tag up to its attributes */
+	readonly start: string;
+
+	/** What ends the start tag */
+	readonly end: string;
+
+	/** End tag, which has no props, so one is shared */
+	readonly close: Tag;
+
+	/** Markup of the end tag */
+	readonly closed: string;
+
+	/** Has no end tag, unless it has children */
+	readonly void: boolean;
+
+	/** @param name Tag name */
+	private constructor(name: string) {
+		const xml = name === "xml";
+		this.start =
+			name === "html" ? "<!doctype html><html" : xml ? "<?xml" : `<${name}`;
+		this.end = xml ? "?>" : ">";
+		this.close = new Tag(name);
+		this.closed = `</${name}>`;
+		this.void = Tags.#voids.has(name);
+	}
+
+	/**
+	 * @param name Tag name
+	 * @returns Its tags
+	 */
+	static get(name: string) {
+		let tags = Tags.#names.get(name);
+
+		if (!tags) {
+			// checked once for each name
+			if (!Tags.#valid.test(name))
+				throw new TypeError(`Invalid tag name: ${name}`);
+			tags = new Tags(name);
+			if (Tags.#names.size < 1024) Tags.#names.set(name, tags);
+		}
+
+		return tags;
+	}
 }
 
 /**
@@ -247,7 +332,7 @@ export class Element implements AsyncGenerator<Chunk, void, unknown> {
 	 */
 	chunks(context?: View): AsyncGenerator<Chunk, void, unknown> {
 		return (this.#chunks ??= (async function* (element) {
-			const render = new Renderer(element, undefined, context);
+			const render = new Renderer(element, { context });
 
 			try {
 				for (let result: Step; (result = render.step());) {
@@ -319,8 +404,11 @@ export class Markup {
 	}
 }
 
-/** One step of a render: a chunk, a wait before the next step, or nothing once it is done */
-export type Step = Chunk | Promise<unknown> | undefined;
+/** What a step renders: a chunk, or the text of as many as it could write */
+type Output = Chunk | string;
+
+/** One step of a render: output, a wait before the next step, or nothing once it is done */
+export type Step = Output | Promise<unknown> | undefined;
 
 /** Iterator a render is reading, of a generator or anything async iterable */
 type Sequence = {
@@ -328,17 +416,37 @@ type Sequence = {
 	readonly async: boolean;
 };
 
+/** Options of a render, the same for each of its children */
+type Options = {
+	/** Disables escaping, for content that is not markup */
+	readonly raw?: boolean | undefined;
+
+	/** Request the element is rendered for, given to each component */
+	readonly context?: View | undefined;
+
+	/**
+	 * Steps are text instead of chunks: all that renders without waiting, up
+	 * to about `Renderer.limit`, written as it is reached. Nothing is allocated
+	 * for each element, so it is several times faster, for a render that only
+	 * needs its markup.
+	 */
+	readonly text?: boolean;
+};
+
 /**
- * Renders an element one chunk at a time, internal to ovr. A step is
+ * Renders an element one step at a time, internal to ovr. A step is
  * synchronous unless the element has to be waited for, so nested elements cost
  * a loop instead of a generator and a promise for each chunk at every level.
  */
 export class Renderer {
-	/** A tag name, which cannot end its tag or start a comment */
-	static readonly #tagName = /^[a-z][^\s\p{Cc}"'<>/=]*$/iu;
+	/**
+	 * Length of text a step stops at, so siblings go on together, and a stream
+	 * renders about as far ahead as its buffer
+	 */
+	static readonly limit = 2048;
 
-	/** Chunks rendered before the element is its parent's current child */
-	queue: Chunk[] | undefined;
+	/** Output rendered before the element is its parent's current child */
+	queue: Output[] | undefined;
 
 	/** Waiting, set by the parent of a child */
 	waiting = false;
@@ -352,46 +460,82 @@ export class Renderer {
 	/** `0` no element is next, `1` an element is, `2` the value of a promise is */
 	#next: 0 | 1 | 2 = 1;
 
-	/** Disables escaping, for content that is not markup */
-	readonly #raw: boolean | undefined;
-
-	/** Request the element is rendered for, given to each component */
-	readonly #context: View | undefined;
+	/** Options */
+	readonly #options: Options;
 
 	/** What follows the element: end tags, and iterators and children in progress */
-	#stack: (Tag | Sequence | Parallel)[] | undefined;
+	#stack: (Tags | Sequence | Parallel)[] | undefined;
 
-	/** The wait the last step returned, if it did */
+	/** The wait the last step returned, or reached after its text */
 	#wait: Promise<unknown> | undefined;
+
+	/** The wait was reached after text, and is the next step */
+	#held = false;
 
 	/**
 	 * @param element Element to render
-	 * @param raw Set to `true` to disable escaping
-	 * @param context Request the element is rendered for
+	 * @param options Options
 	 */
-	constructor(
-		element: unknown,
-		raw: boolean | undefined,
-		context: View | undefined,
-	) {
+	constructor(element: unknown, options: Options) {
 		this.#element = element;
-		this.#raw = raw;
-		this.#context = context;
+		this.#options = options;
 	}
 
-	/** `true` when nothing remains to step after the chunk just returned */
+	/** `true` when nothing remains to step after the output just returned */
 	get finished() {
-		return !this.#next && !this.#stack?.length;
+		return !this.#next && !this.#held && !this.#stack?.length;
+	}
+
+	/** @returns The wait reached after the text just returned, if it was */
+	release() {
+		if (!this.#held) return;
+		this.#held = false;
+		return this.#wait;
 	}
 
 	/**
-	 * @returns The next chunk, a promise to wait for before the next step, or
+	 * Renders another element, once this one is done.
+	 *
+	 * @param element Element to render
+	 */
+	reuse(element: unknown) {
+		this.#element = element;
+		this.#next = 1;
+		this.done = false;
+	}
+
+	/**
+	 * @param wait What to wait for
+	 * @param text Text to return first
+	 * @returns The step
+	 */
+	#hold(wait: Promise<unknown>, text: string): Step {
+		this.#wait = wait;
+		if (!text) return wait;
+
+		this.#held = true;
+		// handled when it is awaited, after the text is read
+		wait.catch(() => {});
+		return text;
+	}
+
+	/**
+	 * @returns The next output, a promise to wait for before the next step, or
 	 * `undefined` once the element is rendered
 	 */
 	step(): Step {
+		if (this.#held) return this.release();
+
 		this.#wait = undefined;
 
+		const { raw, context, text: writes } = this.#options;
+
+		/** What this step has written, always empty when steps are chunks */
+		let text = "";
+
 		for (;;) {
+			if (text.length >= Renderer.limit) return text;
+
 			if (this.#next) {
 				let element = this.#element;
 				const resolved = this.#next === 2;
@@ -403,11 +547,14 @@ export class Renderer {
 					// these are required to allow functions to be used as children
 					// instead of creating a separate component to use them
 					if (typeof element === "function") element = element();
-					if (element instanceof Promise) {
-						return (this.#wait = element.then((value: unknown) => {
-							this.#element = value;
-							this.#next = 2;
-						}));
+					if (typeof element === "object" && element instanceof Promise) {
+						return this.#hold(
+							element.then((value: unknown) => {
+								this.#element = value;
+								this.#next = 2;
+							}),
+							text,
+						);
 					}
 				}
 
@@ -418,54 +565,58 @@ export class Renderer {
 					continue;
 				}
 
-				if (element instanceof Chunk) {
-					// already escaped or raw
-					return element;
-				}
-
 				if (typeof element === "object") {
 					// an element is written as markup whatever the options, so one
 					// in content that is not markup is iterated as it always was
-					if (element instanceof Element && !this.#raw && element.take()) {
+					if (element instanceof Element && !raw && element.take()) {
 						const { tag, props } = element;
 
 						if (typeof tag === "function") {
 							// component or fragment
 							// a render that is not given a context has none to give
-							this.#element = tag(props, this.#context!);
+							this.#element = tag(props, context!);
 							this.#next = 1;
 							continue;
 						}
 
-						// intrinsic element, its markup is only built if it is written
+						// intrinsic element
 
+						const tags = Tags.get(tag);
+						const { children } = props;
 						// if children and a void element, render it like normal
 						// to account for cases like XML <link>content</link>
 						// assumes the user knows what they are doing
-						const closed = props.children == null && Tags.voids.has(tag);
+						const closed = children == null && tags.void;
+						// text alone is the most common child
+						const leaf =
+							typeof children === "string" || typeof children === "number";
 
-						if (!closed) {
-							// end tags have no props, so one of each is shared
-							let end = Tags.ends.get(tag);
-							if (!end) {
-								// checked once for each name, as its end tag is made
-								if (!Renderer.#tagName.test(tag))
-									throw new TypeError(`Invalid tag name: ${tag}`);
-								end = new Tag(tag);
-								if (Tags.ends.size < 1024) Tags.ends.set(tag, end);
-							}
-
-							// text alone, the most common child, is one chunk with its tags
-							const { children } = props;
-							if (typeof children === "string" || typeof children === "number")
-								return new Leaf(tag, props, children);
-
-							(this.#stack ??= []).push(end);
+						if (!closed && !leaf) {
+							(this.#stack ??= []).push(tags);
 							this.#element = children;
 							this.#next = 1;
 						}
 
-						return new Tag(tag, props, closed);
+						if (!writes)
+							// its markup is only built if it is written
+							return leaf
+								? new Leaf(tag, props, children)
+								: new Tag(tag, props, closed);
+
+						text += Tag.start(tags, props);
+						if (leaf)
+							text +=
+								(typeof children === "string"
+									? Markup.escape(children)
+									: children) + tags.closed;
+						continue;
+					}
+
+					if (element instanceof Chunk) {
+						// already escaped or raw
+						if (!writes) return element;
+						text += element.toString();
+						continue;
 					}
 
 					if (Markup.source in element) {
@@ -482,7 +633,7 @@ export class Renderer {
 							iterator:
 								element instanceof Element
 									? // in content that is not markup, or already taken
-										element.chunks(this.#context)
+										element.chunks(context)
 									: (element as AsyncIterable<JSX.Element>)[
 											Symbol.asyncIterator
 										](),
@@ -502,38 +653,45 @@ export class Renderer {
 										async: false,
 									}
 								: // other iterable - array, set, etc.
-									new Parallel(
-										element as Iterable<JSX.Element>,
-										this.#raw,
-										this.#context,
-									),
+									new Parallel(element as Iterable<JSX.Element>, this.#options),
 						);
 						continue;
 					}
 				}
 
 				// primitive or other object
-				return new Chunk(element, this.#raw);
+				if (!writes) return new Chunk(element, raw);
+				text += raw ? String(element) : Markup.escape(String(element));
+				continue;
 			}
 
 			const stack = this.#stack;
-			const top = stack?.[stack.length - 1];
 
-			if (!top) return;
+			// checked before it is read: an index of -1 is not one of an array's
+			// elements, so V8 looks it up by name, which was a tenth of a render
+			if (!stack?.length) return text || undefined;
 
-			if (top instanceof Parallel) {
+			const top = stack[stack.length - 1]!;
+
+			if (top instanceof Tags) {
+				stack.pop();
+				if (!writes) return top.close;
+				text += top.closed;
+			} else if (top instanceof Parallel) {
 				// stays on the stack to be closed if it throws
 				const result = top.step();
 
 				if (!result) stack.pop();
+				else if (typeof result === "string") text += result;
 				else if (result instanceof Chunk) return result;
-				else return (this.#wait = result);
+				else return this.#hold(result, text);
 			} else {
+				// a generator is read no faster than what it yields is
+				if (text) return text;
+
 				// an iterator is off the stack while it is read, so one that
 				// throws is not closed as well
 				stack.pop();
-
-				if (top instanceof Tag) return top; // end tag
 
 				if (top.async) {
 					return (this.#wait = Promise.resolve(top.iterator.next()).then(
@@ -565,14 +723,13 @@ export class Renderer {
 	async close() {
 		try {
 			// as `return` does for a generator: a step that is waiting first goes
-			// on to its chunk, so a promise it reaches is not left to reject unhandled
+			// on to its output, so a promise it reaches is not left to reject
+			// unhandled
 			if (this.#wait) {
 				await this.#wait;
+				this.#held = false;
 
-				for (
-					let result: Step;
-					(result = this.step()) && !(result instanceof Chunk);
-				)
+				for (let result: Step; (result = this.step()) instanceof Promise;)
 					await result;
 			}
 		} catch {}
@@ -580,7 +737,7 @@ export class Renderer {
 		for (let top; (top = this.#stack?.pop());) {
 			try {
 				if (top instanceof Parallel) await top.close();
-				else if (!(top instanceof Tag)) await top.iterator.return?.();
+				else if (!(top instanceof Tags)) await top.iterator.return?.();
 			} catch {}
 		}
 	}
@@ -591,8 +748,8 @@ export class Renderer {
  * at the same time, and yielded in order.
  */
 class Parallel {
-	/** Render of each child, or its lone chunk when it finished synchronously */
-	readonly #children: (Renderer | Chunk | undefined)[];
+	/** Render of each child, or its output when it finished synchronously */
+	readonly #children: (Renderer | Output | undefined)[] = [];
 
 	/**
 	 * Children after the current one that can step: not waiting, and not done.
@@ -618,15 +775,16 @@ class Parallel {
 
 	/**
 	 * @param elements Children
-	 * @param raw Set to `true` to disable escaping
-	 * @param context Request the children are rendered for
+	 * @param options Options of the render
 	 */
-	constructor(
-		elements: Iterable<JSX.Element>,
-		raw: boolean | undefined,
-		context: View | undefined,
-	) {
-		this.#children = [];
+	constructor(elements: Iterable<JSX.Element>, options: Options) {
+		const { raw, text: writes } = options;
+
+		/** Text of the children since the last one still rendering */
+		let text = "";
+
+		/** Render that is done, so the next child can use it */
+		let spare: Renderer | undefined;
 
 		// each child starts before any is waited for
 		for (const element of elements) {
@@ -638,49 +796,41 @@ class Parallel {
 				typeof element === "number" ||
 				typeof element === "bigint"
 			) {
-				this.#children.push(new Chunk(element, raw));
+				if (!writes) this.#children.push(new Chunk(element, raw));
+				else
+					text +=
+						raw || typeof element !== "string"
+							? element
+							: Markup.escape(element);
 				continue;
 			}
 
-			if (element instanceof Chunk) {
-				this.#children.push(element);
-				continue;
-			}
+			if (spare) spare.reuse(element);
+			const child = spare ?? new Renderer(element, options);
+			spare = undefined;
+			const output = this.#advance(child);
 
-			if (
-				!raw &&
-				element instanceof Element &&
-				typeof element.tag === "string"
-			) {
-				const { tag, props } = element;
-				const { children } = props;
-
-				if (children == null && Tags.voids.has(tag) && element.take()) {
-					this.#children.push(new Tag(tag, props, true));
+			if (child.done) {
+				if (typeof output === "string") text += output;
+				else if (output) this.#children.push(output);
+				else if (!writes) {
+					// keeps its place, so chunks are stepped in the same rounds
+					this.#children.push(child);
 					continue;
 				}
-
-				if (
-					(typeof children === "string" || typeof children === "number") &&
-					Tags.ends.has(tag) &&
-					element.take()
-				) {
-					this.#children.push(new Leaf(tag, props, children));
-					continue;
-				}
-			}
-
-			const child = new Renderer(element, raw, context);
-			const chunk = this.#advance(child);
-
-			if (chunk && child.done) {
-				this.#children.push(chunk);
+				spare = child;
 			} else {
-				if (chunk) child.queue = [chunk];
-				if (this.#children.push(child) > 1 && !child.done && !child.waiting)
+				if (text) {
+					this.#children.push(text);
+					text = "";
+				}
+				if (output) child.queue = [output];
+				if (this.#children.push(child) > 1 && !child.waiting)
 					this.#idle.push(child);
 			}
 		}
+
+		if (text) this.#children.push(text);
 	}
 
 	/** @returns The next step of the children, in their order */
@@ -692,33 +842,36 @@ class Parallel {
 
 			if (!child) return;
 
-			if (child instanceof Chunk) {
+			if (!(child instanceof Renderer)) {
 				this.#children[this.#current++] = undefined;
 				if (this.#idle.length) this.#rest();
 				return child;
 			}
 
-			const chunks = child.queue;
+			const { queue } = child;
 
-			if (chunks) {
+			if (queue) {
 				child.queue = undefined;
 
 				// the others go on as the current one is read, so whatever they
 				// wait for has started before they are next
 				if (this.#idle.length) this.#rest();
 
+				if (queue.length === 1) return queue[0];
 				// chunks are queued, never changed, the same chunk may be rendered again
-				return chunks.length === 1 ? chunks[0] : new Group(chunks);
+				return typeof queue[0] === "string"
+					? queue.join("")
+					: new Group(queue as Chunk[]);
 			}
 
 			if (child.done) this.#children[this.#current++] = undefined;
 			else if (child.waiting) return this.#wait(child);
 			else {
-				const chunk = this.#advance(child);
+				const output = this.#advance(child);
 
-				if (chunk) {
+				if (output) {
 					if (this.#idle.length) this.#rest();
-					return chunk;
+					return output;
 				}
 			}
 		}
@@ -737,37 +890,41 @@ class Parallel {
 	}
 
 	/**
-	 * Steps a child once.
+	 * Steps a child once, and starts the wait it reached after its text.
 	 *
 	 * @param child Child that is not waiting
-	 * @returns The chunk, if it rendered one
+	 * @returns The output, if it rendered any
 	 */
-	#advance(child: Renderer) {
-		let result: Step;
+	#advance(child: Renderer): Output | undefined {
+		let wait: Promise<unknown> | undefined;
+		let output: Output | undefined;
 
 		try {
-			result = child.step();
+			const result = child.step();
+
+			if (typeof result === "string" || result instanceof Chunk) {
+				output = result;
+				if (child.finished) child.done = true;
+				wait = child.release();
+				if (!wait) return output;
+			} else wait = result;
 		} catch (error) {
-			return this.#fail(error);
+			this.#fail(error);
+			return;
 		}
 
-		if (result instanceof Chunk) {
-			if (child.finished) child.done = true;
-			return result;
-		}
-
-		if (result) {
+		if (wait) {
 			child.waiting = true;
-			result.then(
+			wait.then(
 				() => {
 					child.waiting = false;
 
-					// a step goes on to its chunk without being asked again, so
+					// a step goes on to its output without being asked again, so
 					// whatever the child waits for next starts as soon as it can
 					if (!this.#failed && !this.#closed) {
-						const chunk = this.#advance(child);
+						const output = this.#advance(child);
 
-						if (chunk) (child.queue ??= []).push(chunk);
+						if (output) (child.queue ??= []).push(output);
 						if (
 							!child.done &&
 							!child.waiting &&
@@ -781,10 +938,12 @@ class Parallel {
 				(error: unknown) => this.#fail(error),
 			);
 		} else child.done = true;
+
+		return output;
 	}
 
 	/**
-	 * Steps each child after the current one that can step. Their chunks are
+	 * Steps each child after the current one that can step. Their output is
 	 * queued until they are the current one.
 	 *
 	 * @returns `true` if a child stepped
@@ -803,9 +962,9 @@ class Parallel {
 
 			// the current child is stepped as it is read
 			if (child !== current) {
-				const chunk = this.#advance(child);
+				const output = this.#advance(child);
 
-				if (chunk) (child.queue ??= []).push(chunk);
+				if (output) (child.queue ??= []).push(output);
 				// one that waits is added again once it can step
 				if (!child.done && !child.waiting) idle[kept++] = child;
 				stepped = true;

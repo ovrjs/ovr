@@ -22,9 +22,6 @@ class Needle extends Uint8Array {
 	 */
 	readonly skip = new Uint8Array(256).fill(this.length);
 
-	/** Stores where each byte is located in the needle */
-	readonly loc: (number[] | undefined)[] = new Array(256);
-
 	/**
 	 * Index of a byte that occurs once in the needle, such as the `\r` of a
 	 * boundary, searched for first. A match can only start at its occurrences,
@@ -39,17 +36,13 @@ class Needle extends Uint8Array {
 
 		// boundaries are at most 70 characters, checked before a needle is made
 
-		for (let i = 0; i < this.length; i++) {
-			const byte = this[i]!;
-
-			// the last byte is where the search reads, so it moves on from before it
-			if (i !== this.end) this.skip[byte] = this.end - i;
-
-			(this.loc[byte] ??= []).push(i);
-		}
+		// the last byte is where the search reads, so it moves on from before it
+		for (let i = 0; i < this.end; i++) this.skip[this[i]!] = this.end - i;
 
 		// a short needle without a unique byte, such as "\r\n\r\n", starts at 0
-		const unique = this.findIndex((byte) => this.loc[byte]!.length === 1);
+		const unique = this.findIndex(
+			(byte) => this.indexOf(byte) === this.lastIndexOf(byte),
+		);
 		this.anchor = unique === -1 ? 0 : unique;
 	}
 }
@@ -180,6 +173,57 @@ class Part extends Request {
 		}
 
 		return this.text();
+	}
+}
+
+/**
+ * A text field already in memory, internal to ovr: what a form reads of a
+ * part, without the request and the stream a `Part` is, which cost far more
+ * than reading a short value does.
+ */
+export class TextPart {
+	/** Internal protocol to read a body's parts, with text fields as `TextPart`s */
+	static readonly read = Symbol("read");
+
+	/**
+	 * The headers a browser sends for a text field, and nothing else, so any
+	 * others are parsed and checked as a `Part`'s: a name in plain ASCII,
+	 * without an escape
+	 */
+	static readonly #headers =
+		/^\r\ncontent-disposition: form-data; name="([ !#$&-[\]-~]+)"$/i;
+
+	/** Longest headers looked at, longer ones are a `Part`'s */
+	static readonly #longest = 256;
+
+	/** Reads text as a `Request` does: invalid bytes are replaced */
+	static #decoder: TextDecoder | undefined;
+
+	/** Form input `name` attribute */
+	readonly name: string;
+
+	/** The field's value */
+	readonly text: string;
+
+	/**
+	 * @param name Form input `name` attribute
+	 * @param bytes The field's value
+	 */
+	constructor(name: string, bytes: Uint8Array) {
+		this.name = name;
+		this.text = (TextPart.#decoder ??= new TextDecoder()).decode(bytes);
+	}
+
+	/**
+	 * @param headers Raw headers of a part
+	 * @returns The name of the text field they are for, `undefined` for any
+	 * other part
+	 */
+	static named(headers: Uint8Array) {
+		if (headers.length > TextPart.#longest) return;
+		return TextPart.#headers.exec(
+			String.fromCharCode.apply(null, headers as unknown as number[]),
+		)?.[1];
 	}
 }
 
@@ -571,14 +615,16 @@ export class Multipart {
 					// retain only a suffix that could begin a boundary
 					this.#start = this.#end = this.#valid;
 					const last = this.#valid - 1;
-					const indices =
-						this.#valid > this.#offset
-							? needle.loc[this.#memory[last]!]
-							: undefined;
-					if (indices) {
-						search: for (let i = indices.length - 1; i >= 0; i--) {
+					if (this.#valid > this.#offset) {
+						const byte = this.#memory[last]!;
+						// each place the needle has the byte, the last one first
+						search: for (
+							let i = needle.lastIndexOf(byte);
+							i !== -1;
+							i = i ? needle.lastIndexOf(byte, i - 1) : -1
+						) {
 							for (
-								let match = indices[i]!, cursor = last;
+								let match = i, cursor = last;
 								match >= 0 &&
 								cursor >= this.#offset &&
 								needle[match] === this.#memory[cursor];
@@ -695,8 +741,20 @@ export class Multipart {
 		throw new Malformed("Invalid Boundary");
 	}
 
-	/** @yields Multipart form data `Part`(s) */
-	async *[Symbol.asyncIterator](): AsyncGenerator<Multipart.Part, void> {
+	/** @returns Multipart form data `Part`(s) */
+	[Symbol.asyncIterator](): AsyncGenerator<Multipart.Part, void> {
+		// without fields to read as text, each is a `Part`
+		return this[TextPart.read]() as AsyncGenerator<Multipart.Part, void>;
+	}
+
+	/**
+	 * @param reads If the text field of a name is read for its value alone
+	 * @yields Each part, or the value of one that is read as text and is
+	 * already in memory
+	 */
+	async *[TextPart.read](
+		reads?: (name: string) => boolean,
+	): AsyncGenerator<Multipart.Part | TextPart, void> {
 		let complete = false;
 
 		try {
@@ -718,6 +776,21 @@ export class Multipart {
 				// a body ends with the closing delimiter, after the last part
 				if (!headers) throw new Malformed(Multipart.#unexpectedEnd);
 				if (i === this.#options.parts) throw new Limit("Too Many Parts");
+
+				// only when what has arrived could hold its end
+				if (reads && this.#valid - this.#offset >= this.#boundary.length) {
+					const name = TextPart.named(headers);
+
+					if (name !== undefined && reads(name)) {
+						// when its end has not arrived, the search goes on as a stream
+						const value = this.#find(this.#boundary);
+
+						if (value) {
+							yield new TextPart(name, value);
+							continue;
+						}
+					}
+				}
 
 				const { stream, state } = this.#findStream(this.#boundary);
 				let part: Part;

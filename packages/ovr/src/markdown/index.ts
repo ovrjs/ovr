@@ -363,7 +363,12 @@ export class Writer {
 			return;
 		}
 
-		const index = this.#stack.findLastIndex((node) => node.tag === tag);
+		// an element ends the last one open, unless raw chunks left one unclosed
+		const last = this.#stack.length - 1;
+		const index =
+			last >= 0 && this.#stack[last]!.tag === tag
+				? last
+				: this.#stack.findLastIndex((node) => node.tag === tag);
 
 		if (index === -1) {
 			if (!this.#stack.length && Writer.#containers.has(tag)) this.#flush();
@@ -474,7 +479,12 @@ export class Writer {
 	 * line of Markdown source
 	 */
 	#paragraph(children: (Node | string)[]) {
-		return this.#inline(children, true)
+		const text = this.#inline(children, true);
+
+		// most are one line, without Markdown source
+		if (!/[\r\n\0]/.test(text)) return Writer.#lead(text.trim());
+
+		return text
 			.split(/\r\n?|\n/)
 			.map((line) => {
 				const start = line.trimStart();
@@ -493,6 +503,9 @@ export class Writer {
 	 * heading, a quote, or a list
 	 */
 	static #lead(line: string) {
+		// most lines start with a letter, which starts no block
+		if (!/^[\s>=#+\-\d]/.test(line)) return line;
+
 		return (
 			line
 				// a quote needs no space after it, a heading takes up to six `#`, and a
@@ -1231,12 +1244,11 @@ export class Writer {
 				case "a": {
 					const text = inner().trim();
 					const href = child.attrs.href;
-					const resolved = href && !href.startsWith("#") && this.#url(href);
-					if (!href || resolved === undefined) {
+					const url = href?.startsWith("#") ? href : href && this.#link(href);
+					if (!url) {
 						out += text;
 						break;
 					}
-					const url = resolved ? this.#href(resolved) : href;
 					const destination = Writer.#destination(url);
 					out +=
 						text === url || !text
@@ -1245,9 +1257,9 @@ export class Writer {
 					break;
 				}
 				case "img": {
-					const url = child.attrs.src && this.#url(child.attrs.src);
+					const url = child.attrs.src && this.#link(child.attrs.src);
 					if (url)
-						out += `![${Writer.#escape(child.attrs.alt ?? "")}](${Writer.#destination(this.#href(url))})`;
+						out += `![${Writer.#escape(child.attrs.alt ?? "")}](${Writer.#destination(url)})`;
 					break;
 				}
 				case "input":
@@ -1298,6 +1310,39 @@ export class Writer {
 			const url = new URL(href, this.#base ?? Writer.#relative);
 			if (Writer.#schemes.has(url.protocol)) return url;
 		} catch {}
+	}
+
+	/**
+	 * A path or address that parsing would leave as it is written, as most
+	 * are: plain characters, no `.` or `..` segment, and a lowercase host name
+	 * that is not a number.
+	 */
+	static readonly #plainUrl =
+		/^(?:https?:\/\/[a-z][a-z\d]*(?:[.-][a-z][a-z\d]*)*(?=\/)|(?!\/\/))\/(?:[\w/-]|\.(?=\w))*(?:\?[\w=&./-]+)?(?:#[\w-]+)?$/;
+
+	/** What a path is written after: the base's scheme and host */
+	#origin: string | undefined;
+
+	/**
+	 * @param href Possibly relative URL
+	 * @returns The URL to write, `undefined` if it is invalid or not a safe scheme
+	 */
+	#link(href: string) {
+		if (Writer.#plainUrl.test(href)) {
+			// with any username and password the base has, and empty for a base
+			// that is invalid or has no host, which parsing decides
+			if (this.#base !== undefined)
+				this.#origin ??= this.#url("/")?.href.slice(0, -1) ?? "";
+
+			if (href[0] === "/") {
+				if (this.#origin === undefined) return href;
+				if (this.#origin.startsWith("http")) return this.#origin + href;
+			} else if (this.#origin !== "" && !href.startsWith(Writer.#relative))
+				return href;
+		}
+
+		const url = this.#url(href);
+		return url && this.#href(url);
 	}
 
 	/**
@@ -1527,7 +1572,7 @@ export class Blocks {
 	 * @param options Markdown options
 	 */
 	constructor(element: JSX.Element, options?: Options) {
-		this.#render = new Renderer(element, undefined, options?.context);
+		this.#render = new Renderer(element, { context: options?.context });
 		this.#writer = new Writer(options);
 	}
 
@@ -1542,7 +1587,8 @@ export class Blocks {
 		) {
 			if (result instanceof Promise) return result;
 
-			this.#writer.chunk(result);
+			// its steps are chunks, since it does not ask for text
+			this.#writer.chunk(result as Chunk);
 			const text = this.#writer.read();
 			if (text) return text;
 		}

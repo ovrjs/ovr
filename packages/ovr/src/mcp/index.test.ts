@@ -2559,4 +2559,54 @@ describe("Mcp", () => {
 		])
 			expect(() => route.tool.name()).toThrow("has no tool to name");
 	});
+
+	test("a write sends its text as a browser's form does", async () => {
+		const { app, rpc } = setup();
+		const types: (string | null)[] = [];
+		app.use(
+			Route.post("/echo")
+				.describe("Echo a form")
+				.use(async (c) => {
+					types.push(c.req.headers.get("content-type"));
+					c.json({ entries: [...(await c.req.formData())] });
+				}),
+		);
+
+		const long = "é".repeat(70_000);
+		for (const [name, value, sent = value, as = name] of [
+			["plain", "text"],
+			["lines", "a\nb\rc\r\nd", "a\r\nb\r\nc\r\nd"],
+			['quo"te\n', '--"x"\r\n\r\ny', '--"x"\r\n\r\ny', 'quo"te\r\n'],
+			["é漢😀", "\ud800 é漢😀", "\ufffd é漢😀"],
+			["empty", ""],
+			["long", long],
+		] as [string, string, string?, string?][]) {
+			const { body } = await rpc("tools/call", {
+				name: "post_echo",
+				arguments: { [name]: value, after: "end" },
+			});
+			expect(body.result.structuredContent.entries).toEqual([
+				[as, sent],
+				["after", "end"],
+			]);
+		}
+
+		for (const type of types)
+			expect(type).toMatch(/^multipart\/form-data; boundary=\S+$/);
+		// nothing sent can hold a boundary it cannot know
+		expect(new Set(types).size).toBe(types.length);
+	});
+
+	test("tools mounted after the first list are in the next", async () => {
+		const { app, rpc } = setup();
+		const first = (await rpc("tools/list")).body.result.tools;
+		app.use(
+			Route.get("/later")
+				.describe("Added later")
+				.use(() => "later"),
+		);
+		const second = (await rpc("tools/list")).body.result.tools;
+		expect(second.slice(0, -1)).toEqual(first);
+		expect(second.at(-1).name).toBe("get_later");
+	});
 });

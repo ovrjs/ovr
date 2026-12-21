@@ -31,6 +31,13 @@ type Id = string | number | null;
 /** JSON object */
 type Json = Record<string, unknown>;
 
+/** How a write is sent to its route */
+type Send = {
+	readonly method: string;
+	readonly body: BodyInit;
+	readonly headers?: Record<string, string>;
+};
+
 /** JSON-RPC error */
 class RpcError extends Error {
 	/** JSON-RPC error code */
@@ -176,6 +183,9 @@ export class Mcp<P extends string = string> {
 	/** Largest response an agent reads from a route */
 	static readonly #output = 4 * Size.mb;
 
+	/** Longest form written as one text, in characters */
+	static readonly #whole = 65536;
+
 	/** Redirects followed after a tool call */
 	static readonly #redirects = 5;
 
@@ -199,6 +209,9 @@ export class Mcp<P extends string = string> {
 		Request,
 		{ accept?: string; content?: string }
 	>();
+
+	/** Definition of each route's tool, once it has been listed */
+	readonly #defined = new WeakMap<Route, Json>();
 
 	/** @param options MCP server options */
 	constructor(options: Mcp.Options<P> = {}) {
@@ -692,8 +705,9 @@ export class Mcp<P extends string = string> {
 	}
 
 	/**
-	 * Built for each request, so routes mounted after the endpoint are
-	 * included. Mounted routes are final, so their tools do not change.
+	 * Listed for each request, so routes mounted after the endpoint are
+	 * included. Mounted routes are final, so each one's definition is written
+	 * once.
 	 *
 	 * @returns Tool definitions, from the app's current routes
 	 */
@@ -702,6 +716,12 @@ export class Mcp<P extends string = string> {
 
 		for (const route of this.#app!.routes) {
 			if (!route[Routing.tooled]) continue;
+
+			const defined = this.#defined.get(route);
+			if (defined) {
+				tools.push(defined);
+				continue;
+			}
 
 			const { tool } = route;
 			const name = tool.name();
@@ -730,7 +750,7 @@ export class Mcp<P extends string = string> {
 				required.add(param);
 			}
 
-			tools.push({
+			const definition: Json = {
 				name,
 				title: tool.title,
 				description: tool.description,
@@ -751,7 +771,9 @@ export class Mcp<P extends string = string> {
 					idempotentHint: tool.idempotent,
 					openWorldHint: false,
 				},
-			});
+			};
+			this.#defined.set(route, definition);
+			tools.push(definition);
 		}
 
 		return tools;
@@ -960,7 +982,7 @@ export class Mcp<P extends string = string> {
 			return Mcp.#result(`Parameters do not match ${route.pattern}`, true);
 
 		const read = route.method === Method.get;
-		const body = new FormData();
+		const entries: [name: string, value: string | File][] = [];
 
 		const shape = FormState.forms.get(route)?.shape;
 
@@ -1009,9 +1031,9 @@ export class Mcp<P extends string = string> {
 							]),
 							true,
 						);
-					body.append(at, file);
+					entries.push([at, file]);
 				} else if (read) url.searchParams.append(at, Submission.sent(item));
-				else body.append(at, Submission.sent(item));
+				else entries.push([at, Submission.sent(item)]);
 			}
 		}
 
@@ -1019,12 +1041,52 @@ export class Mcp<P extends string = string> {
 			c,
 			session,
 			url,
-			read ? undefined : { method: route.method, body },
+			read ? undefined : { method: route.method, ...Mcp.#form(entries) },
 			// the form's fields among the arguments, which are all a write updates
 			new Set(
 				Object.keys(args).filter((name) => shape && Object.hasOwn(shape, name)),
 			),
 		);
+	}
+
+	/**
+	 * @param entries Names and values of a form
+	 * @returns Its request body, with the headers that describe it
+	 */
+	static #form(
+		entries: readonly [name: string, value: string | File][],
+	): Omit<Send, "method"> {
+		const boundary = `----ovr${crypto.randomUUID()}`;
+		/** Line breaks are sent as a browser sends them */
+		const lines = (text: string) => text.replace(/\r\n?|\n/g, "\r\n");
+		let body = "";
+
+		for (const [name, value] of entries) {
+			if (
+				typeof value !== "string" ||
+				body.length + value.length > Mcp.#whole
+			) {
+				// a file or a long text is not copied into one body, so the
+				// platform writes the form
+				const form = new FormData();
+				for (const [name, value] of entries) form.append(name, value);
+				return { body: form };
+			}
+
+			const escaped = lines(name).replace(/[\r\n"]/g, (char) =>
+				char === "\r" ? "%0D" : char === "\n" ? "%0A" : "%22",
+			);
+			body += `--${boundary}\r\nContent-Disposition: form-data; name="${escaped}"\r\n\r\n${lines(value)}\r\n`;
+		}
+
+		// text alone is written whole, which the route reads in one chunk, and
+		// not in one for every part
+		return {
+			body: `${body}--${boundary}--\r\n`,
+			headers: {
+				[Header.name.type]: `multipart/form-data; boundary=${boundary}`,
+			},
+		};
 	}
 
 	/**
@@ -1161,13 +1223,14 @@ export class Mcp<P extends string = string> {
 		c: Context,
 		session: unknown,
 		url: URL,
-		init?: RequestInit,
+		init?: Send,
 		sent?: ReadonlySet<string>,
 	) {
 		const language = this.#languages.get(c.req);
 		const req = new Request(url, {
 			...init,
 			headers: {
+				...init?.headers,
 				accept: Mime.type.md,
 				origin: c.url.origin,
 				"sec-fetch-site": "same-origin",
@@ -1202,7 +1265,7 @@ export class Mcp<P extends string = string> {
 		c: Context,
 		session: unknown,
 		url: URL,
-		init?: RequestInit,
+		init?: Send,
 		sent?: ReadonlySet<string>,
 	) {
 		let redirected: URL | undefined;
@@ -1232,7 +1295,7 @@ export class Mcp<P extends string = string> {
 				if (
 					wrote &&
 					(res.status === 307 || res.status === 308) &&
-					this.#find(c, init.method!, next)?.route[Routing.tooled] &&
+					this.#find(c, init.method, next)?.route[Routing.tooled] &&
 					i < Mcp.#redirects
 				) {
 					url = next;

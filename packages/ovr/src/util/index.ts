@@ -255,7 +255,8 @@ export class Checksum {
 		let c = 5381;
 		let i = s.length;
 
-		while (i) c = (c * 33) ^ s.charCodeAt(--i);
+		// the same as `c * 33`, whose product is too large for an integer
+		while (i) c = Math.imul(c, 33) ^ s.charCodeAt(--i);
 
 		return (c >>> 0).toString(36);
 	}
@@ -299,10 +300,10 @@ export class Codec {
 		if (!body) return new Uint8Array();
 
 		const reader = body.getReader();
-		/** The first chunk, the whole body when it is the only one, as most are */
-		let first: Uint8Array | undefined;
+		/** Chunks of a small body, joined at the end */
+		let chunks: Uint8Array[] = [];
 		/**
-		 * A body of more chunks is copied in as they arrive, into memory that
+		 * A larger body is copied in as its chunks arrive, into memory that
 		 * grows with what was sent and never past the limit, so it is not held
 		 * twice at the end, as its chunks and as the bytes they are joined into
 		 */
@@ -319,20 +320,21 @@ export class Codec {
 				}
 				const end = size + value.length;
 				if (end > limit) return;
-				if (!first) first = value;
-				else {
-					// reserved once a second chunk arrives: it costs more than a small
-					// body takes to read, and a body of one chunk needs none
-					if (!buffer) {
-						buffer = new ArrayBuffer(0, { maxByteLength: limit });
-						buffer.resize(Math.min(limit, Math.max(end, size * 2)));
-						new Uint8Array(buffer).set(first);
-					} else if (end > buffer.byteLength)
+				// reserved for a body of more than one chunk that is not small, or
+				// comes in very many: it costs more than a small body takes to read
+				if (!buffer && size && (end > Codec.#small || chunks.length === 64)) {
+					buffer = new ArrayBuffer(0, { maxByteLength: limit });
+					buffer.resize(Math.min(limit, Math.max(end, size * 2)));
+					Codec.#join(chunks, new Uint8Array(buffer));
+					chunks = [];
+				}
+				if (buffer) {
+					if (end > buffer.byteLength)
 						buffer.resize(
 							Math.min(limit, Math.max(end, buffer.byteLength * 2)),
 						);
 					new Uint8Array(buffer, size).set(value);
-				}
+				} else if (value.length) chunks.push(value);
 				size = end;
 			}
 		} finally {
@@ -340,10 +342,28 @@ export class Codec {
 			reader.releaseLock();
 		}
 
+		if (buffer) return new Uint8Array(buffer, 0, size);
 		// a chunk read is the reader's own, so a body of one is not copied
-		return buffer
-			? new Uint8Array(buffer, 0, size)
-			: (first ?? new Uint8Array());
+		return chunks.length === 1
+			? chunks[0]!
+			: Codec.#join(chunks, new Uint8Array(size));
+	}
+
+	/** Largest body kept as its chunks until it ends, in bytes */
+	static readonly #small = 65536;
+
+	/**
+	 * @param chunks Chunks to join
+	 * @param bytes Where they are written, from its start
+	 * @returns The bytes
+	 */
+	static #join(chunks: readonly Uint8Array[], bytes: Uint8Array) {
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return bytes;
 	}
 
 	static readonly Base64 = class Base64 {

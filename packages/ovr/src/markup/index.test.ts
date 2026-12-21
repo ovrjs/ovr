@@ -678,3 +678,90 @@ describe("stream", () => {
 		await expect(reader.read()).rejects.toThrow("failed");
 	});
 });
+
+describe("text and chunks", () => {
+	/** @returns A page with each kind of child, some of them waited for */
+	const page = () =>
+		jsx("html", {
+			lang: "en",
+			children: [
+				jsx("p", {
+					class: 'a "b" & <c>',
+					hidden: true,
+					title: null,
+					children: ["x & y", 1, 2n, null, true, ["<z>", Promise.resolve("w")]],
+				}),
+				jsx("img", { src: "/a.png", width: 10 }),
+				(function* () {
+					yield jsx("li", { children: "a" });
+					yield async () => jsx("li", { children: ["b", jsx("br", {})] });
+				})(),
+				jsx(async () => new Set(["c", Render.raw({ markup: "<hr>" })]), {}),
+				new Render({ markup: jsx("xml", { version: "1.0" }) }),
+			],
+		});
+
+	test("a string, a stream, and what is iterated are the same markup", async () => {
+		const markup =
+			'<!doctype html><html lang="en"><p class="a &quot;b&quot; &amp; &lt;c>" hidden>x &amp; y12&lt;z>w</p>' +
+			'<img src="/a.png" width="10"><li>a</li><li>b<br></li>c<hr><?xml version="1.0"?></html>';
+
+		expect(await new Render({ markup: page() }).string()).toBe(markup);
+		expect(
+			(await chunks(new Render({ markup: page() }).stream())).join(""),
+		).toBe(markup);
+		expect(
+			(await Array.fromAsync(new Render({ markup: page() }))).join(""),
+		).toBe(markup);
+	});
+
+	test("what follows more text than a step writes starts before it is read", async () => {
+		let started = false;
+		const reader = new Render({
+			markup: [
+				jsx("ul", {
+					children: Array.from({ length: 1000 }, (_, i) =>
+						jsx("li", { children: ["row ", i] }),
+					),
+				}),
+				jsx("section", {
+					children: jsx(async () => {
+						started = true;
+						return "later";
+					}, {}),
+				}),
+			],
+		})
+			.stream()
+			.getReader();
+
+		await reader.read();
+		expect(started).toBe(true);
+		await reader.cancel();
+	});
+
+	test("a wait reached after text that rejects is thrown once, and handled", async () => {
+		const failing = () =>
+			jsx("div", {
+				children: [
+					"before",
+					jsx("p", {
+						children: ["text", () => Promise.reject(new Error("failed"))],
+					}),
+				],
+			});
+
+		await expect(new Render({ markup: failing() }).string()).rejects.toThrow(
+			"failed",
+		);
+
+		// cancelled with its text read and the wait not, vitest fails the run if
+		// it is unhandled
+		const reader = new Render({ markup: failing() }).stream().getReader();
+		expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+			"<div>before<p>text",
+		);
+		await reader.cancel().catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	});
+});

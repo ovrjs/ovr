@@ -1,6 +1,6 @@
 import type { Context as View } from "../context/read.js";
 import { Fragment, type JSX, jsx } from "../jsx/index.js";
-import { Multipart } from "../multipart/index.js";
+import { Multipart, TextPart } from "../multipart/index.js";
 import { Schema, type ShapeUtil, Validation } from "../schema/index.js";
 import { Checksum, Codec, Prose, type Util } from "../util/index.js";
 import { Compression } from "./pack.js";
@@ -596,7 +596,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		} else {
 			// the only other source is a Multipart, read one part at a time
 			form = new FormData();
-			const iter = source[Symbol.asyncIterator]();
+			const iter = source[TextPart.read](
+				(name) => !this.#field(name)?.streaming,
+			);
 			stop = () => iter.return().catch(() => {});
 			/** Files chosen for each streamed field */
 			const chosen = new Map<string, number>();
@@ -629,7 +631,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 			// a failure ends the parts, which also stops the upload
 			try {
-				let current: IteratorResult<Multipart.Part>;
+				let current: IteratorResult<Multipart.Part | TextPart>;
 
 				while ((current = await iter.next()) && !current.done) {
 					const part = current.value;
@@ -639,6 +641,8 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 						if (!field) {
 							issues.push(this.#unexpected(part.name, path));
+						} else if (part instanceof TextPart) {
+							form.append(part.name, part.text);
 						} else if (field.streaming) {
 							const problems = streamed(part);
 							if (problems === null) continue;
@@ -654,12 +658,16 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 									// this is why the multipart can't be passed directly
 									yield part;
 
-									let next: IteratorResult<Multipart.Part>;
+									let next: IteratorResult<Multipart.Part | TextPart>;
 
 									// only the parts of streamed fields that pass their
 									// checks, which the handler expects
 									while ((next = await iter.next()) && !next.done) {
-										if (streamed(next.value) === undefined) yield next.value;
+										if (
+											!(next.value instanceof TextPart) &&
+											streamed(next.value) === undefined
+										)
+											yield next.value;
 									}
 								} finally {
 									try {

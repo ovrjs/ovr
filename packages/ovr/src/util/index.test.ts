@@ -48,6 +48,23 @@ describe("Codec.read", () => {
 		expect(Codec.decode(read)).toBe("0123456789".repeat(10));
 	});
 
+	test("small, many, and large chunks are read the same", async () => {
+		for (const sizes of [
+			[1, 0, 40_000, 2],
+			[40_000, 40_000, 5],
+			[...new Array(200).fill(3), 70_000, 0, 9],
+			[0, 0],
+		]) {
+			const chunks = sizes.map((size, i) => new Uint8Array(size).fill(i));
+			const whole = Buffer.concat(chunks);
+			const read = await Codec.read(body(...chunks).body, whole.length);
+			expect(Buffer.compare(read!, whole)).toBe(0);
+			expect(
+				await Codec.read(body(...chunks).body, whole.length - 1),
+			).toBeUndefined();
+		}
+	});
+
 	test("a body over the limit is cancelled", async () => {
 		for (const chunks of [
 			[bytes("hello world")],
