@@ -109,6 +109,12 @@ export class Handlers {
 				c.url.searchParams.get(Form.params[0]) ?? redirect,
 				options.origin,
 			);
+			// what the last try failed with, which this one replaces. Any other
+			// address is left as it was written, which a delete would not do
+			if (target.searchParams.has("_auth")) {
+				target.searchParams.delete("_auth");
+				target.searchParams.delete("_retry");
+			}
 			return target.origin === options.origin
 				? target
 				: new URL(redirect, options.origin);

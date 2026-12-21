@@ -1747,12 +1747,54 @@ describe("configured passkey callbacks", () => {
 		expect(out.headers.get("location")).toBe(origin + "/passkeys?_auth=add");
 		expect(await state.storage.size(db.auth_credentials)).toBe(2);
 
-		const failed = await state.app.fetch(origin + "/passkeys?_auth=add", {
-			headers: { cookie },
-		});
-		expect(await failed.text()).toContain(
-			"The passkey could not be added. Try again.",
+		// the page of a failure returns to itself, without the failure: a retry
+		// that works has nothing to say, and one that fails says only its own
+		const retried = async (search: string, credential: string) => {
+			const page = await state.app.fetch(origin + "/passkeys" + search, {
+				headers: { cookie },
+			});
+			const html = await page.text();
+			const next: typeof json = await (await begin(cookie)).response.json();
+			const data = new FormData();
+			data.set(
+				"credential",
+				JSON.stringify(
+					await registration(next.options.challenge, await pair(), {
+						credential,
+					}),
+				),
+			);
+			data.set("ceremony", next.ceremony);
+			const response = await state.post(
+				html.match(/action="([^"]+)"/)![1]!.replaceAll("&amp;", "&"),
+				data,
+				cookie,
+			);
+			return { html, location: response.headers.get("location") };
+		};
+		// each try counts toward the limit of adding, which is not tested here
+		await db.sql`DELETE FROM ${db.rate_limits}`;
+		const worked = await retried(
+			"?tab=keys&_auth=add",
+			Codec.Base64Url.encode(Uint8Array.of(8, 8, 8, 8)),
 		);
+		expect(worked.html).toContain("The passkey could not be added. Try again.");
+		expect(worked.location).toBe(origin + "/passkeys?tab=keys");
+		expect(await state.storage.size(db.auth_credentials)).toBe(3);
+
+		// an address without a failure is kept as it was written
+		const plain = await retried(
+			"?q=a%20b&open",
+			Codec.Base64Url.encode(Uint8Array.of(7, 7, 7, 7)),
+		);
+		expect(plain.location).toBe(origin + "/passkeys?q=a%20b&open");
+
+		const refused = await retried(
+			"?_auth=add&_retry=" + (Date.now() + Time.minute),
+			second,
+		);
+		expect(refused.html).toContain("Too many authentication requests.");
+		expect(refused.location).toBe(origin + "/passkeys?_auth=add");
 	});
 
 	test("a link signs its user in once, at its origin, when a person asks", async () => {
