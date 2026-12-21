@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.2
+
+### Patch Changes
+
+- ea878e5: Adding a passkey after a try that failed no longer returns to a page that still says it could not be added.
+
 ## 7.0.1
 
 ### Patch Changes
