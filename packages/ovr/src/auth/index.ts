@@ -552,10 +552,9 @@ export class Auth<
 
 			// a page is asked for by its address, a form names the page it was on
 			const [param] = Form.params;
-			const back =
-				c.req.method === Method.get || c.req.method === Method.head
-					? c.url.pathname + c.url.search
-					: c.url.searchParams.get(param);
+			const back = Method.reads(c.req.method)
+				? c.url.pathname + c.url.search
+				: c.url.searchParams.get(param);
 
 			// an absolute address, as a refused form's redirect is
 			const page = new URL(this.#page, c.url);

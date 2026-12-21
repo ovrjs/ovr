@@ -328,7 +328,7 @@ export class App {
 	/** Basic CSRF middleware */
 	static #csrf(c: Context, next: Middleware.Next) {
 		const { headers, method } = c.req;
-		if (method === Method.get || method === Method.head) return next();
+		if (Method.reads(method)) return next();
 
 		const site = headers.get(Header.name.fetch);
 		const origin = headers.get(Header.name.origin);

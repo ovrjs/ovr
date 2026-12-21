@@ -1073,9 +1073,9 @@ export class Mcp<P extends string = string> {
 				return { body: form };
 			}
 
-			const escaped = lines(name).replace(/[\r\n"]/g, (char) =>
-				char === "\r" ? "%0D" : char === "\n" ? "%0A" : "%22",
-			);
+			const escaped = lines(name)
+				.replaceAll("\r\n", "%0D%0A")
+				.replaceAll('"', "%22");
 			body += `--${boundary}\r\nContent-Disposition: form-data; name="${escaped}"\r\n\r\n${lines(value)}\r\n`;
 		}
 

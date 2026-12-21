@@ -341,10 +341,7 @@ export class Context<
 		if (none === "*" || none?.includes(etag)) {
 			this.res.body = null;
 			// RFC 9110 13.1.2
-			this.res.status =
-				this.req.method === Method.get || this.req.method === Method.head
-					? 304
-					: 412;
+			this.res.status = Method.reads(this.req.method) ? 304 : 412;
 
 			return true;
 		}
@@ -458,25 +455,22 @@ export class Context<
 	 */
 	async data(options?: Multipart.Options): Promise<Context.Result<Shape>> {
 		return (this.#parsed ??= (async () => {
-			// GET and HEAD carry their fields in the URL, every other method in its body
-			const post =
-				this.req.method !== Method.get && this.req.method !== Method.head;
 			const form = this.route && FormState.forms.get(this.route);
 
 			if (!form) return null as Context.Result<Shape>;
 
 			// a body too large or not form data throws, for the handler to answer
 			const result = await form.parse(
-				post
-					? this.multipart({
+				Method.reads(this.req.method)
+					? this.url.searchParams
+					: this.multipart({
 							// the form's, within the app's own limit
 							parts: Math.min(
 								form.parts,
 								this.#options.multipart?.parts ?? Infinity,
 							),
 							...options,
-						})
-					: this.url.searchParams,
+						}),
 				[],
 				RequestState.agent.get(this.req)?.sent,
 			);
@@ -493,8 +487,7 @@ export class Context<
 	 */
 	#back() {
 		const from =
-			this.req.method !== Method.get &&
-			this.req.method !== Method.head &&
+			!Method.reads(this.req.method) &&
 			this.url.searchParams.get(FormSchema.params[0]);
 		if (!from) return;
 
@@ -540,7 +533,7 @@ export class Context<
 	reject(messages: Field.Parse.Messages<Shape> = {}) {
 		const form = this.route && FormState.forms.get(this.route);
 		if (!form) throw new TypeError("c.reject() answers a route with fields");
-		if (this.req.method === Method.get || this.req.method === Method.head)
+		if (Method.reads(this.req.method))
 			throw new TypeError(
 				"c.reject() answers a form sent with POST, a GET form answers its issues with a 422 and its page",
 			);

@@ -493,12 +493,8 @@ export class Renderer {
 		return this.#wait;
 	}
 
-	/**
-	 * Renders another element, once this one is done.
-	 *
-	 * @param element Element to render
-	 */
-	reuse(element: unknown) {
+	/** @param element Element to render next, also once this one is done */
+	next(element: unknown) {
 		this.#element = element;
 		this.#next = 1;
 		this.done = false;
@@ -574,8 +570,7 @@ export class Renderer {
 						if (typeof tag === "function") {
 							// component or fragment
 							// a render that is not given a context has none to give
-							this.#element = tag(props, context!);
-							this.#next = 1;
+							this.next(tag(props, context!));
 							continue;
 						}
 
@@ -593,8 +588,7 @@ export class Renderer {
 
 						if (!closed && !leaf) {
 							(this.#stack ??= []).push(tags);
-							this.#element = children;
-							this.#next = 1;
+							this.next(children);
 						}
 
 						if (!writes)
@@ -622,8 +616,7 @@ export class Renderer {
 					if (Markup.source in element) {
 						// a render as a child: its element, which its strings would
 						// be escaped as text
-						this.#element = element[Markup.source];
-						this.#next = 1;
+						this.next(element[Markup.source]);
 						continue;
 					}
 
@@ -698,8 +691,7 @@ export class Renderer {
 						(result) => {
 							if (!result.done) {
 								stack.push(top);
-								this.#element = result.value;
-								this.#next = 1;
+								this.next(result.value);
 							}
 						},
 					));
@@ -709,8 +701,7 @@ export class Renderer {
 
 				if (!result.done) {
 					stack.push(top);
-					this.#element = result.value;
-					this.#next = 1;
+					this.next(result.value);
 				}
 			}
 		}
@@ -805,7 +796,7 @@ class Parallel {
 				continue;
 			}
 
-			if (spare) spare.reuse(element);
+			if (spare) spare.next(element);
 			const child = spare ?? new Renderer(element, options);
 			spare = undefined;
 			const output = this.#advance(child);

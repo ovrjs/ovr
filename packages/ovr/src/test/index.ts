@@ -189,10 +189,7 @@ export class Tester {
 			throw new TypeError(`${url.href} is not a page of the app`);
 
 		// a form without fields, such as a delete, still sends a body
-		const body =
-			method === Method.get || method === Method.head
-				? undefined
-				: new FormData();
+		const body = Method.reads(method) ? undefined : new FormData();
 		const shape = route && FormState.forms.get(route)?.shape;
 
 		for (const [name, value] of Object.entries(init?.data ?? {})) {

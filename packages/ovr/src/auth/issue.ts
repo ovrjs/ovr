@@ -29,6 +29,24 @@ export class Issue extends Error {
 	}
 
 	/**
+	 * Read the body, which has to be the fields the form asks for.
+	 *
+	 * @template T Parsed form data
+	 * @param c Request context
+	 * @param expected What the body is, for the issue
+	 * @returns The fields
+	 * @throws {Issue} When the body is not valid
+	 */
+	static async fields<T extends { data?: unknown; issues?: unknown } | null>(
+		c: { data: (options: { payload: number }) => Promise<T> },
+		expected: string,
+	) {
+		const input = await Issue.data(c);
+		if (!input || input.issues) throw new Issue(expected);
+		return input.data as NonNullable<NonNullable<T>["data"]>;
+	}
+
+	/**
 	 * Answer a request over one of Auth's limits.
 	 *
 	 * @param c Request context

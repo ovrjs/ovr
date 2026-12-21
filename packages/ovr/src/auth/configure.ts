@@ -266,9 +266,8 @@ export class Handlers {
 		const assertion = Route.post(`${paths.options}/login`)
 			.fields({ bootstrap: Field.hidden() })
 			.use(guard("login", true), async (c) => {
-				const input = await Issue.data(c);
-				if (!input || input.issues) throw new Issue("login request");
-				await Passkey.issue(c, state(c), input.data.bootstrap, {
+				const input = await Issue.fields(c, "login request");
+				await Passkey.issue(c, state(c), input.bootstrap, {
 					method: "login",
 					action: paths.login,
 				});
@@ -284,8 +283,7 @@ export class Handlers {
 		const add = Route.post(paths.passkey)
 			.fields({ ...naming, ...Passkey.shape })
 			.use(guard("add"), async (c) => {
-				const input = await Issue.data(c);
-				if (!input || input.issues) throw new Issue("passkey request");
+				const input = await Issue.fields(c, "passkey request");
 				const session = await state(c).session();
 				if (!session) throw new Issue("session");
 				const credential = await new Passkey(c, state(c)).register();
@@ -294,7 +292,7 @@ export class Handlers {
 				await storage
 					.register(() => {}, {
 						...credential,
-						name: input.data.name?.trim() || null,
+						name: input.name?.trim() || null,
 					})
 					.catch((error: unknown) => {
 						// a passkey that is already an account's
@@ -307,8 +305,7 @@ export class Handlers {
 			// the form's own field is sent with it, and saved when it submits
 			.fields({ ...naming, bootstrap: Field.hidden() })
 			.use(guard("add", true), async (c) => {
-				const input = await Issue.data(c);
-				if (!input || input.issues) throw new Issue("passkey request");
+				const input = await Issue.fields(c, "passkey request");
 				const session = await state(c).session();
 				// a passkey outlasts the session that adds it, so only a person
 				// who has just signed in adds one, not whoever holds an old session,
@@ -320,7 +317,7 @@ export class Handlers {
 						.sql`SELECT * FROM ${users} WHERE ${users.columns.id!} = ${session.user}`,
 					storage.credentials.list(session.user),
 				]);
-				await Passkey.issue(c, state(c), input.data.bootstrap, {
+				await Passkey.issue(c, state(c), input.bootstrap, {
 					method: "register",
 					action: paths.passkey,
 					name: name(account ?? {}),
@@ -333,11 +330,10 @@ export class Handlers {
 		const confirming = Route.post(`${paths.options}/confirm`)
 			.fields({ bootstrap: Field.hidden() })
 			.use(guard("login", true), async (c) => {
-				const input = await Issue.data(c);
-				if (!input || input.issues) throw new Issue("confirm request");
+				const input = await Issue.fields(c, "confirm request");
 				const session = await state(c).session();
 				if (!session) return c.text("Sign in to add a passkey.", 401);
-				await Passkey.issue(c, state(c), input.data.bootstrap, {
+				await Passkey.issue(c, state(c), input.bootstrap, {
 					method: "login",
 					action: paths.confirm,
 					// only their own, so the picker offers no other account's
@@ -366,10 +362,9 @@ export class Handlers {
 		const link = Route.post(paths.link)
 			.fields({ link: Field.hidden() })
 			.use(guard("link"), async (c) => {
-				const input = await Issue.data(c);
-				if (!input || input.issues) throw new Issue("link request");
+				const input = await Issue.fields(c, "link request");
 				// once, and only at the origin it was made for
-				const user = await storage.links.take(input.data.link, options.origin);
+				const user = await storage.links.take(input.link, options.origin);
 				if (!user) throw new Issue("link");
 				await enter(c, user);
 			});

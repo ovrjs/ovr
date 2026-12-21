@@ -81,20 +81,26 @@ export class COSE {
 		COSE.es256,
 	];
 
+	/** The algorithms the runtime verifies, once asked */
+	static #algorithms?: readonly COSE.Algorithm[];
+
 	/**
 	 * What a new passkey may sign with, the preferred first: the post-quantum
 	 * ML-DSA (RFC 9964) where the runtime's Web Crypto verifies it, then
-	 * ES256.
+	 * ES256. Asked when a passkey is first used, since the answer has the
+	 * runtime load its cryptography, which would slow every app's start.
 	 */
-	static readonly algorithms = COSE.#known.filter(
-		(algorithm) =>
-			algorithm === COSE.es256 ||
-			(
-				globalThis.SubtleCrypto as
-					| { supports?(operation: string, algorithm: string): boolean }
-					| undefined
-			)?.supports?.("verify", algorithm.name),
-	);
+	static get algorithms() {
+		return (COSE.#algorithms ??= COSE.#known.filter(
+			(algorithm) =>
+				algorithm === COSE.es256 ||
+				(
+					globalThis.SubtleCrypto as
+						| { supports?(operation: string, algorithm: string): boolean }
+						| undefined
+				)?.supports?.("verify", algorithm.name),
+		));
+	}
 
 	/**
 	 * @param spki Public key, as SPKI

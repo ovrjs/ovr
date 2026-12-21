@@ -416,6 +416,15 @@ export class Method {
 	static readonly get = "GET";
 	static readonly post = "POST";
 	static readonly head = "HEAD";
+
+	/**
+	 * @param method Request method
+	 * @returns `true` for GET and HEAD, which have no body: their fields are in
+	 * the URL
+	 */
+	static reads(method: string) {
+		return method === Method.get || method === Method.head;
+	}
 }
 
 // each constant is written out: a static that reads another one is a side

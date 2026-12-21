@@ -350,17 +350,10 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 	 * @param def Schema definition
 	 * @returns Definition that validates the input, without modifiers
 	 */
-	static #base(def: Schema.Def): Schema.Def {
-		switch (def.type) {
-			case "optional":
-			case "nullable":
-			case "nullish":
-			case "default":
-			case "check":
-			case "pipe":
-			case "transform":
-				return Sql.#base(def.inner.def);
-		}
+	static #base(def: Schema.Def) {
+		// what a preprocessor or JSON is given is not what the schema inside is
+		while ("inner" in def && def.type !== "preprocess" && def.type !== "json")
+			def = def.inner.def;
 
 		return def;
 	}
