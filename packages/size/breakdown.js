@@ -160,8 +160,8 @@ const breakdown = async (exported) => {
 		if (!chunk.map) continue;
 
 		// Source map paths are relative to the output directory.
-		const sources = chunk.map.sources.map((/** @type {string} */ id) =>
-			name(path.resolve(import.meta.dirname, "dist", id)),
+		const sources = chunk.map.sources.map((id) =>
+			name(path.resolve(import.meta.dirname, "dist", id ?? "")),
 		);
 		// Leave out the source map comment, which build.js does not emit.
 		const code = chunk.code.replace(/\n\/\/# sourceMappingURL=.*\n?$/u, "");
