@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.5
+
+### Patch Changes
+
+- 73be8e1: `Database.code(error)` returns the SQLSTATE of a Postgres error from pg or Bun, such as `"55P03"` for a lock timeout, and `undefined` for any other error.
+
 ## 7.0.4
 
 ### Patch Changes
