@@ -1,5 +1,11 @@
 # ovr
 
+## 7.0.4
+
+### Patch Changes
+
+- 45849d0: In Markdown, an image without an `alt` is named by its `title`.
+
 ## 7.0.3
 
 ### Patch Changes
