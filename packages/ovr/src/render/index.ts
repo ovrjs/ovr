@@ -188,6 +188,9 @@ export class Render {
 		/** Wait a pull left for the next one, since it had text to send first */
 		let wait: Promise<unknown> | undefined;
 
+		/** First half of a character, sent once the text with the rest renders */
+		let half = "";
+
 		/** Cancelled, so a pull that was waiting does not render more */
 		let cancelled = false;
 
@@ -198,7 +201,7 @@ export class Render {
 				type: "bytes",
 				// `pull` ensures backpressure and cancelled requests stop the render
 				async pull(c) {
-					let text = "";
+					let text = half;
 					let result: Step;
 
 					try {
@@ -216,7 +219,7 @@ export class Render {
 							if (!(result instanceof Promise)) {
 								text += result.toString();
 								if (text.length >= highWaterMark) break;
-							} else if (text) {
+							} else if (Render.#whole(text)) {
 								// send what is rendered before waiting for more
 								wait = result;
 								// handled when it is awaited, by the next pull or the close
@@ -231,12 +234,15 @@ export class Render {
 
 					if (cancelled) return;
 
-					if (text) {
+					const end = result ? Render.#whole(text) : text.length;
+					half = text.slice(end);
+
+					if (end) {
 						c.enqueue(
 							// need to encode for Node (ex: during prerendering) or it will error
 							// doesn't seem to be needed for browsers
 							// faster than piping through a `TextEncoderStream`
-							Codec.encode(text),
+							Codec.encode(half ? text.slice(0, end) : text),
 						);
 					}
 
@@ -249,6 +255,20 @@ export class Render {
 			},
 			{ highWaterMark },
 		);
+	}
+
+	/**
+	 * A character outside the first 65,536, such as an emoji, is two in a
+	 * string, and one encoded without the other is lost.
+	 *
+	 * @param text Rendered text
+	 * @returns Its length, without a character at its end that is only half there
+	 */
+	static #whole(text: string) {
+		const { length } = text;
+		return (text.charCodeAt(length - 1) & 0xfc00) === 0xd800
+			? length - 1
+			: length;
 	}
 
 	/**

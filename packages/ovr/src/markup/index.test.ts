@@ -262,6 +262,28 @@ test("a long list is sent in pieces, whole and in order around one that waits", 
 	);
 });
 
+test("a character split between children is streamed whole", async () => {
+	const text = "a".repeat(65535);
+	// its two halves
+	const [first, second] = ["🍋".charAt(0), "🍋".charAt(1)];
+
+	for (const [children, expected] of [
+		[[first, second], "🍋"],
+		// where a long list is split
+		[[text, first, second, "b"], `${text}🍋b`],
+		[[[text, first], second], `${text}🍋`],
+		// the rest renders later
+		[[first, async () => second], "🍋"],
+		[["a", first, async () => second], "a🍋"],
+		// the rest never comes
+		[["a", first, async () => "b"], "a\ufffdb"],
+		[["a", first], "a\ufffd"],
+	] as const)
+		expect(
+			await new Response(new Render({ markup: children }).stream()).text(),
+		).toBe(expected);
+});
+
 test("a chunk rendered more than once is never changed", async () => {
 	const star = Render.raw({ markup: "★" });
 	const later = new Promise((resolve) => setTimeout(() => resolve("a"), 5));
