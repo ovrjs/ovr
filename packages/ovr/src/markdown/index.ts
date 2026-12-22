@@ -19,6 +19,18 @@ type Node = {
 
 	/** Child elements and decoded text */
 	children: (Node | string)[];
+
+	/** A table's row, written once it ended */
+	row?: Row;
+};
+
+/** Written row of a table */
+type Row = {
+	/** Markdown of its cells */
+	readonly line: string;
+
+	/** How many cells it has */
+	readonly cells: number;
 };
 
 /** Field described in a form */
@@ -169,6 +181,12 @@ export class Writer {
 	/** Attributes of an element without any, never changed */
 	static readonly #none: Record<string, string> = Object.freeze({});
 
+	/** Children of an element without any, never changed */
+	static readonly #empty: (Node | string)[] = [];
+
+	/** Length of text written at a time once the render ended */
+	static readonly #piece = 65536;
+
 	/** Conversion options */
 	readonly #options: Options;
 
@@ -180,6 +198,9 @@ export class Writer {
 
 	/** Depth inside a skipped element */
 	#skipping = 0;
+
+	/** A form was opened since a top level table's last row */
+	#formed = false;
 
 	/** Writing a form's table, where a control in a cell is named */
 	#controls = false;
@@ -195,6 +216,9 @@ export class Writer {
 
 	/** Output before `<main>`, written at the end if there is no `<main>` */
 	#before: string[] = [];
+
+	/** Blocks of it written at the end */
+	#written = 0;
 
 	/** Output ready to be read */
 	#output = "";
@@ -216,13 +240,28 @@ export class Writer {
 		return this.#main === "after";
 	}
 
-	/** @returns The rest of the Markdown */
+	/**
+	 * @returns The next of the Markdown left once the render ended, a piece at
+	 * a time so a long page is not held twice, empty when all of it is written
+	 */
 	end() {
 		this.#finish();
-		if (this.#main === "before") {
-			for (const block of this.#before) this.#write(block, true);
+
+		const before = this.#before;
+		while (
+			this.#written < before.length &&
+			this.#output.length < Writer.#piece
+		) {
+			const block = before[this.#written]!;
+			before[this.#written++] = "";
+			this.#write(block, true);
 		}
-		if (this.#count) this.#output += "\n";
+
+		if (this.#count && this.#written === before.length) {
+			this.#output += "\n";
+			this.#count = 0;
+		}
+
 		return this.read();
 	}
 
@@ -281,7 +320,18 @@ export class Writer {
 		const last = parent.children.length - 1;
 		if (typeof parent.children[last] === "string")
 			parent.children[last] += text;
-		else parent.children.push(text);
+		else Writer.#append(parent, text);
+	}
+
+	/**
+	 * @param parent Element
+	 * @param child Its next child
+	 */
+	static #append(parent: Node, child: Node | string) {
+		// most elements of a long page hold one child, and an array made with it
+		// has no room for more, which one added to does
+		if (parent.children.length) parent.children.push(child);
+		else parent.children = [child];
 	}
 
 	/**
@@ -296,12 +346,12 @@ export class Writer {
 		const node = Writer.#node("!", source ? { source: "" } : {}, html);
 		const parent = this.#stack.at(-1);
 		if (parent?.tag === "svg") return;
-		if (parent) parent.children.push(node);
+		if (parent) Writer.#append(parent, node);
 		else if (Writer.#isBlock(node)) {
 			// its own block at the top level
 			this.#flush();
 			this.#write(html);
-		} else this.#pending.children.push(node);
+		} else Writer.#append(this.#pending, node);
 	}
 
 	/**
@@ -350,8 +400,10 @@ export class Writer {
 			if (Writer.#containers.has(tag)) return;
 		}
 
-		const node = Writer.#node(tag, attrs);
-		(this.#stack.at(-1) ?? this.#pending).children.push(node);
+		if (tag === "form") this.#formed = true;
+
+		const node: Node = { tag, attrs, children: Writer.#empty };
+		Writer.#append(this.#stack.at(-1) ?? this.#pending, node);
 		this.#stack.push(node);
 	}
 
@@ -382,8 +434,8 @@ export class Writer {
 			return;
 		}
 
-		const closed = this.#stack.splice(index);
-		const node = closed[0]!;
+		const node = this.#stack[index]!;
+		while (this.#stack.length > index) this.#stack.pop();
 
 		if (node.tag === "svg" && !Writer.#drawing(node)) {
 			// decoration, such as an icon beside its text
@@ -399,11 +451,33 @@ export class Writer {
 			return;
 		}
 
-		// held until its block ends, such as each row of a long table, so its
-		// children, final now, are kept at their size instead of the room an
+		// held until its block ends, so it is kept small: a table's row as it is
+		// written, which is all a long table needs of it
+		if (tag === "tr" && this.#rows()) {
+			// but not one with a form, which is written with the table
+			if (!this.#formed) {
+				node.row = this.#row(node);
+				node.children = Writer.#empty;
+			}
+			this.#formed = false;
+		}
+		// and other children, final now, at their size instead of the room an
 		// array grows to as it is added to
-		for (const done of closed) done.children = done.children.slice();
+		else if (node.children.length > 1) node.children = node.children.slice();
 	}
+
+	/** @returns If the element open is a top level table, or its section */
+	#rows() {
+		const [table, section, inner] = this.#stack;
+		return (
+			table?.tag === "table" &&
+			!inner &&
+			(!section || Writer.#sections.has(section.tag))
+		);
+	}
+
+	/** Elements that group a table's rows */
+	static readonly #sections = new Set(["thead", "tbody", "tfoot"]);
 
 	/** Ends the elements left open, and writes what is pending */
 	#finish() {
@@ -658,7 +732,7 @@ export class Writer {
 	 * @returns GitHub flavored Markdown table
 	 */
 	#table(node: Node) {
-		const rows: string[][] = [];
+		const rows: Row[] = [];
 		let caption = "";
 		// a form with fields cannot be written in a row, so it follows the table
 		const forms: Node[] = [];
@@ -681,40 +755,67 @@ export class Writer {
 
 		for (const child of Writer.#find(node, "caption", "tr"))
 			if (child.tag === "caption") caption = this.#paragraph(child.children);
-			else
-				rows.push(
-					child.children
-						.filter(
-							(cell): cell is Node =>
-								typeof cell !== "string" &&
-								(cell.tag === "td" || cell.tag === "th"),
-						)
-						.map((cell) => {
-							take(cell);
-							return Writer.#collapse(this.#inline(cell.children))
-								.trim()
-								.replaceAll("|", "\\|");
-						}),
-				);
+			else {
+				if (!child.row) child.children.filter(Writer.#isCell).forEach(take);
+				rows.push(child.row ?? this.#row(child));
+			}
 
 		let table = "";
 		if (rows.length) {
 			// a loop, a spread of many rows would overflow the stack
 			let width = 0;
-			for (const row of rows) width = Math.max(width, row.length);
-			// the header sets the columns, shorter rows are filled in by the reader
-			const line = (row: string[]) => `| ${row.join(" | ")} |`;
+			for (const row of rows) width = Math.max(width, row.cells);
 
-			table = [
-				line(Array.from({ length: width }, (_, i) => rows[0]![i] ?? "")),
-				line(Array(width).fill("---")),
-				...rows.slice(1).map(line),
-			].join("\n");
+			for (const [i, row] of rows.entries()) {
+				if (i) table += `\n${row.line}`;
+				else {
+					// the header sets the columns, shorter rows are filled in by the reader
+					table =
+						row.line +
+						"  |".repeat(Math.max(0, width - Math.max(row.cells, 1)));
+					table += `\n${Writer.#line(Array<string>(width).fill("---"))}`;
+				}
+			}
 		}
 
 		return [caption, table, ...forms.map((form) => this.#form(form))]
 			.filter(Boolean)
 			.join("\n\n");
+	}
+
+	/**
+	 * @param child Child of a table row
+	 * @returns If it is a cell
+	 */
+	static #isCell(child: Node | string): child is Node {
+		return (
+			typeof child !== "string" && (child.tag === "td" || child.tag === "th")
+		);
+	}
+
+	/**
+	 * @param tr Table row
+	 * @returns The row as it is written
+	 */
+	#row(tr: Node): Row {
+		const cells: string[] = [];
+		for (const cell of tr.children)
+			if (Writer.#isCell(cell))
+				cells.push(
+					Writer.#collapse(this.#inline(cell.children))
+						.trim()
+						.replaceAll("|", "\\|"),
+				);
+
+		return { line: Writer.#line(cells), cells: cells.length };
+	}
+
+	/**
+	 * @param cells Cells of a row
+	 * @returns The row's line
+	 */
+	static #line(cells: string[]) {
+		return `| ${cells.join(" | ")} |`;
 	}
 
 	/**
@@ -1233,8 +1334,6 @@ export class Writer {
 				continue;
 			}
 
-			const inner = () => this.#inline(child.children, sources);
-
 			switch (child.tag) {
 				case "br":
 					out += "\n";
@@ -1251,17 +1350,17 @@ export class Writer {
 					break;
 				case "strong":
 				case "b":
-					out += Writer.#wrap(inner(), "**");
+					out += Writer.#wrap(this.#inline(child.children, sources), "**");
 					break;
 				case "em":
 				case "i":
 				case "cite":
 				case "dfn":
-					out += Writer.#wrap(inner(), "_");
+					out += Writer.#wrap(this.#inline(child.children, sources), "_");
 					break;
 				case "del":
 				case "s":
-					out += Writer.#wrap(inner(), "~~");
+					out += Writer.#wrap(this.#inline(child.children, sources), "~~");
 					break;
 				case "code":
 				case "kbd":
@@ -1270,7 +1369,9 @@ export class Writer {
 					break;
 				case "a": {
 					const label = Writer.#label(child);
-					const text = label ? Writer.#escape(label) : inner().trim();
+					const text = label
+						? Writer.#escape(label)
+						: this.#inline(child.children, sources).trim();
 					const href = child.attrs.href;
 					const url = href?.startsWith("#") ? href : href && this.#link(href);
 					if (!url) {
@@ -1303,7 +1404,9 @@ export class Writer {
 					const { name, value, type } = child.attrs;
 					if (child.tag === "button") {
 						const label = Writer.#label(child);
-						out += label ? Writer.#escape(label) : inner();
+						out += label
+							? Writer.#escape(label)
+							: this.#inline(child.children, sources);
 					}
 					if (!name) break;
 					// a list's row, whose items its tool's form lists
@@ -1328,7 +1431,7 @@ export class Writer {
 				default:
 					out += Writer.#isBlock(child)
 						? ` ${this.#blocks(child.children, "\n")} `
-						: inner();
+						: this.#inline(child.children, sources);
 			}
 		}
 
@@ -1658,9 +1761,6 @@ export class Blocks {
 	/** Writes Markdown from the chunks */
 	readonly #writer: Writer;
 
-	/** The end of the Markdown is written */
-	#ended = false;
-
 	/** The render is closed, since nothing after `<main>` is written */
 	#stopped = false;
 
@@ -1669,7 +1769,7 @@ export class Blocks {
 	 * @param options Markdown options
 	 */
 	constructor(element: JSX.Element, options?: Options) {
-		this.#render = new Renderer(element, { context: options?.context });
+		this.#render = new Renderer({ context: options?.context }, element);
 		this.#writer = new Writer(options);
 	}
 
@@ -1689,9 +1789,6 @@ export class Blocks {
 			const text = this.#writer.read();
 			if (text) return text;
 		}
-
-		if (this.#ended) return;
-		this.#ended = true;
 
 		return this.#writer.end() || undefined;
 	}

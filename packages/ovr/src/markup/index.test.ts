@@ -236,6 +236,32 @@ test("parallel child errors close sibling generators", async () => {
 	expect(closed).toBe(true);
 });
 
+test("a long list is sent in pieces, whole and in order around one that waits", async () => {
+	const text = "é & ".repeat(100);
+	const list = () =>
+		jsx("ul", {
+			children: Array.from({ length: 600 }, (_, i) =>
+				i === 300
+					? async () => "waited"
+					: jsx("li", { children: `${i} ${text}` }),
+			),
+		});
+	const expected = `<ul>${Array.from({ length: 600 }, (_, i) =>
+		i === 300 ? "waited" : `<li>${i} ${text.replaceAll("&", "&amp;")}</li>`,
+	).join("")}</ul>`;
+
+	expect(await new Render({ markup: list() }).string()).toBe(expected);
+
+	const chunks: Uint8Array[] = [];
+	for await (const chunk of new Render({ markup: list() }).stream())
+		chunks.push(chunk);
+	expect(Buffer.concat(chunks).toString()).toBe(expected);
+	// never the whole list at once
+	expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThan(
+		Buffer.byteLength(expected) / 2,
+	);
+});
+
 test("a chunk rendered more than once is never changed", async () => {
 	const star = Render.raw({ markup: "★" });
 	const later = new Promise((resolve) => setTimeout(() => resolve("a"), 5));

@@ -712,6 +712,14 @@ export class Multipart {
 	 * start a line of content, as in `--boundary-suffix`
 	 */
 	async #closed() {
+		// most have arrived with the delimiter, so there is nothing to wait for
+		if (
+			this.#valid - this.#offset > 1 &&
+			this.#memory[this.#offset] === 13 &&
+			this.#memory[this.#offset + 1] === 10
+		)
+			return false;
+
 		/**
 		 * @param i Index after the offset
 		 * @returns The byte there, reading the next chunk if needed
@@ -770,9 +778,8 @@ export class Multipart {
 
 			// a form without fields sends only the closing delimiter
 			for (let i = 0; !(await this.#closed()); i++) {
-				const headers = await this.#findConcat(
-					(Multipart.#newLine ??= new Needle("\r\n\r\n")),
-				);
+				const needle = (Multipart.#newLine ??= new Needle("\r\n\r\n"));
+				const headers = this.#find(needle) ?? (await this.#findConcat(needle));
 				// a body ends with the closing delimiter, after the last part
 				if (!headers) throw new Malformed(Multipart.#unexpectedEnd);
 				if (i === this.#options.parts) throw new Limit("Too Many Parts");

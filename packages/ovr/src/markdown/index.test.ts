@@ -356,6 +356,48 @@ describe("Markdown", () => {
 		);
 	});
 
+	test("rows without cells, and rows shorter than the widest", async () => {
+		expect(await md(h("table", null, h("tr", null)))).toBe("|  |\n|  |\n");
+		expect(
+			await md(
+				h(
+					"table",
+					null,
+					h("tr", null),
+					h("tr", null, h("td", null, "a"), h("td", null, "b")),
+				),
+			),
+		).toBe("|  |  |\n| --- | --- |\n| a | b |\n");
+	});
+
+	test("rows keep their order around one with a form", async () => {
+		const cell = (child: JSX.Element) => h("tr", null, h("td", null, child));
+		const output = await md(
+			h(
+				"table",
+				null,
+				h("tbody", null, cell("a"), cell(h("form", null, "x")), cell("b")),
+				h("caption", null, "Late"),
+			),
+			{ [Writer.tools]: () => undefined },
+		);
+		expect(output).toBe("Late\n\n| a |\n| --- |\n|  |\n| b |\n");
+	});
+
+	test("a long page without main is written whole", async () => {
+		const page = () =>
+			Array.from({ length: 300 }, (_, i) =>
+				h("p", null, `${i} ${"x".repeat(999)}`),
+			);
+		const expected = `${page()
+			.map((_, i) => `${i} ${"x".repeat(999)}`)
+			.join("\n\n")}\n`;
+		expect(await md(page())).toBe(expected);
+		expect(
+			await new Response(new Render({ markdown: page() }).stream()).text(),
+		).toBe(expected);
+	});
+
 	test("a wide row does not multiply output for every shorter table row", async () => {
 		const table = () =>
 			h(

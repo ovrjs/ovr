@@ -143,11 +143,14 @@ export class Render {
 	#steps(text?: boolean) {
 		return this.#markdown
 			? new Blocks(this.#element, this.#options)
-			: new Renderer(this.#element, {
-					raw: this.#options?.raw,
-					context: this.#options?.context,
-					text: text === true,
-				});
+			: new Renderer(
+					{
+						raw: this.#options?.raw,
+						context: this.#options?.context,
+						text: text === true,
+					},
+					this.#element,
+				);
 	}
 
 	/** @yields Strings of the render, as the element resolves */

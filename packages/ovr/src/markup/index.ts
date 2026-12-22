@@ -146,7 +146,8 @@ export class Tag extends Chunk {
 			// otherwise, don't include the attribute
 		}
 
-		return start + tags.end;
+		// most elements have no attributes, and share one string
+		return start === tags.start ? tags.open : start + tags.end;
 	}
 }
 
@@ -249,6 +250,9 @@ class Tags {
 	/** What ends the start tag */
 	readonly end: string;
 
+	/** Markup of the start tag without attributes */
+	readonly open: string;
+
 	/** End tag, which has no props, so one is shared */
 	readonly close: Tag;
 
@@ -264,6 +268,7 @@ class Tags {
 		this.start =
 			name === "html" ? "<!doctype html><html" : xml ? "<?xml" : `<${name}`;
 		this.end = xml ? "?>" : ">";
+		this.open = this.start + this.end;
 		this.close = new Tag(name);
 		this.closed = `</${name}>`;
 		this.void = Tags.#voids.has(name);
@@ -332,7 +337,7 @@ export class Element implements AsyncGenerator<Chunk, void, unknown> {
 	 */
 	chunks(context?: View): AsyncGenerator<Chunk, void, unknown> {
 		return (this.#chunks ??= (async function* (element) {
-			const render = new Renderer(element, { context });
+			const render = new Renderer({ context }, element);
 
 			try {
 				for (let result: Step; (result = render.step());) {
@@ -416,6 +421,9 @@ type Sequence = {
 	readonly async: boolean;
 };
 
+/** What follows an element: end tags, and iterators and children in progress */
+type Stack = (Tags | Sequence | Parallel)[];
+
 /** Options of a render, the same for each of its children */
 type Options = {
 	/** Disables escaping, for content that is not markup */
@@ -431,6 +439,12 @@ type Options = {
 	 * needs its markup.
 	 */
 	readonly text?: boolean;
+
+	/**
+	 * Renders that are done, for the next children to use, so a list in each
+	 * item of a list does not make its own. Never more than are in use at once.
+	 */
+	spares?: Renderer[];
 };
 
 /**
@@ -464,7 +478,7 @@ export class Renderer {
 	readonly #options: Options;
 
 	/** What follows the element: end tags, and iterators and children in progress */
-	#stack: (Tags | Sequence | Parallel)[] | undefined;
+	#stack: Stack | undefined;
 
 	/** The wait the last step returned, or reached after its text */
 	#wait: Promise<unknown> | undefined;
@@ -473,12 +487,12 @@ export class Renderer {
 	#held = false;
 
 	/**
-	 * @param element Element to render
 	 * @param options Options
+	 * @param element Element to render, given to `next` when it is left out
 	 */
-	constructor(element: unknown, options: Options) {
-		this.#element = element;
+	constructor(options: Options, element?: unknown) {
 		this.#options = options;
+		this.#element = element;
 	}
 
 	/** `true` when nothing remains to step after the output just returned */
@@ -498,6 +512,35 @@ export class Renderer {
 		this.#element = element;
 		this.#next = 1;
 		this.done = false;
+	}
+
+	// the callbacks of a wait are made in methods of their own: in `step`, the
+	// variables they use would be allocated each time around its loop, for the
+	// elements that do not wait too
+
+	/**
+	 * @param element Promise of an element
+	 * @returns The wait for it, which renders its value next
+	 */
+	#resolve(element: Promise<unknown>) {
+		return element.then((value) => {
+			this.#element = value;
+			this.#next = 2;
+		});
+	}
+
+	/**
+	 * @param stack The stack, which the iterator is put back on
+	 * @param top Async iterator to read
+	 * @returns The wait for its next element, which is rendered next
+	 */
+	#read(stack: Stack, top: Sequence) {
+		return Promise.resolve(top.iterator.next()).then((result) => {
+			if (!result.done) {
+				stack.push(top);
+				this.next(result.value);
+			}
+		});
 	}
 
 	/**
@@ -543,15 +586,8 @@ export class Renderer {
 					// these are required to allow functions to be used as children
 					// instead of creating a separate component to use them
 					if (typeof element === "function") element = element();
-					if (typeof element === "object" && element instanceof Promise) {
-						return this.#hold(
-							element.then((value: unknown) => {
-								this.#element = value;
-								this.#next = 2;
-							}),
-							text,
-						);
-					}
+					if (typeof element === "object" && element instanceof Promise)
+						return this.#hold(this.#resolve(element), text);
 				}
 
 				// resolve based on type
@@ -636,18 +672,23 @@ export class Renderer {
 					}
 
 					if (Symbol.iterator in element) {
-						(this.#stack ??= []).push(
-							"next" in element
-								? // sync generator - lazily resolve, avoids loading all in memory
-									{
-										iterator: (element as Iterable<JSX.Element>)[
-											Symbol.iterator
-										](),
-										async: false,
-									}
-								: // other iterable - array, set, etc.
-									new Parallel(element as Iterable<JSX.Element>, this.#options),
+						if ("next" in element) {
+							// sync generator - lazily resolve, avoids loading all in memory
+							(this.#stack ??= []).push({
+								iterator: (element as Iterable<JSX.Element>)[Symbol.iterator](),
+								async: false,
+							});
+							continue;
+						}
+
+						// other iterable - array, set, etc.
+						const children = new Parallel(
+							element as Iterable<JSX.Element>,
+							this.#options,
 						);
+						if (children.text === undefined)
+							(this.#stack ??= []).push(children);
+						else text += children.text;
 						continue;
 					}
 				}
@@ -686,16 +727,7 @@ export class Renderer {
 				// throws is not closed as well
 				stack.pop();
 
-				if (top.async) {
-					return (this.#wait = Promise.resolve(top.iterator.next()).then(
-						(result) => {
-							if (!result.done) {
-								stack.push(top);
-								this.next(result.value);
-							}
-						},
-					));
-				}
+				if (top.async) return (this.#wait = this.#read(stack, top));
 
 				const result = (top.iterator as Iterator<JSX.Element>).next();
 
@@ -739,15 +771,27 @@ export class Renderer {
  * at the same time, and yielded in order.
  */
 class Parallel {
+	/**
+	 * Length of text a long list is split at, so it is encoded and let go a
+	 * piece at a time instead of held twice, as its text and as its bytes
+	 */
+	static readonly #piece = 65536;
+
+	/**
+	 * All of the children, when they rendered without waiting to text short
+	 * enough for one piece, which most do. There is nothing to step then.
+	 */
+	readonly text: string | undefined;
+
 	/** Render of each child, or its output when it finished synchronously */
-	readonly #children: (Renderer | Output | undefined)[] = [];
+	#children: (Renderer | Output | undefined)[] | undefined;
 
 	/**
 	 * Children after the current one that can step: not waiting, and not done.
 	 * Only these are looked at as the others wait, so a list of many children
 	 * that each wait costs no more for each one that resolves.
 	 */
-	readonly #idle: Renderer[] = [];
+	#idle: Renderer[] | undefined;
 
 	/** Index of the child being yielded */
 	#current = 0;
@@ -770,6 +814,7 @@ class Parallel {
 	 */
 	constructor(elements: Iterable<JSX.Element>, options: Options) {
 		const { raw, text: writes } = options;
+		const spares = (options.spares ??= []);
 
 		/** Text of the children since the last one still rendering */
 		let text = "";
@@ -787,41 +832,74 @@ class Parallel {
 				typeof element === "number" ||
 				typeof element === "bigint"
 			) {
-				if (!writes) this.#children.push(new Chunk(element, raw));
-				else
+				if (!writes) this.#push(new Chunk(element, raw));
+				else {
 					text +=
 						raw || typeof element !== "string"
 							? element
 							: Markup.escape(element);
+					if (text.length >= Parallel.#piece) {
+						this.#push(Parallel.#flat(text));
+						text = "";
+					}
+				}
 				continue;
 			}
 
-			if (spare) spare.next(element);
-			const child = spare ?? new Renderer(element, options);
+			const child = spare ?? spares.pop() ?? new Renderer(options);
+			child.next(element);
 			spare = undefined;
 			const output = this.#advance(child);
 
 			if (child.done) {
-				if (typeof output === "string") text += output;
-				else if (output) this.#children.push(output);
+				if (typeof output === "string") {
+					text += output;
+					if (text.length >= Parallel.#piece) {
+						this.#push(Parallel.#flat(text));
+						text = "";
+					}
+				} else if (output) this.#push(output);
 				else if (!writes) {
 					// keeps its place, so chunks are stepped in the same rounds
-					this.#children.push(child);
+					this.#push(child);
 					continue;
 				}
 				spare = child;
 			} else {
 				if (text) {
-					this.#children.push(text);
+					this.#push(Parallel.#flat(text));
 					text = "";
 				}
-				if (output) child.queue = [output];
-				if (this.#children.push(child) > 1 && !child.waiting)
-					this.#idle.push(child);
+				if (output) Parallel.#queue(child, output);
+				if (this.#push(child) > 1 && !child.waiting)
+					(this.#idle ??= []).push(child);
 			}
 		}
 
-		if (text) this.#children.push(text);
+		if (spare) spares.push(spare);
+
+		if (!this.#children && !this.#failed) this.text = text;
+		else if (text) this.#push(Parallel.#flat(text));
+	}
+
+	/**
+	 * Text that was added to is held as each string added, several times its
+	 * size, until its characters are read.
+	 *
+	 * @param text Text that waits to be written
+	 * @returns The text, held as one string
+	 */
+	static #flat(text: string) {
+		// compared, since a read that is not used can be optimized away
+		return text.charCodeAt(0) === 0 ? text.slice() : text;
+	}
+
+	/**
+	 * @param child Child, or its output
+	 * @returns How many there are
+	 */
+	#push(child: Renderer | Output) {
+		return (this.#children ??= []).push(child);
 	}
 
 	/** @returns The next step of the children, in their order */
@@ -829,13 +907,14 @@ class Parallel {
 		for (;;) {
 			if (this.#failed) throw this.#error;
 
-			const child = this.#children[this.#current];
+			const children = this.#children!;
+			const child = children[this.#current];
 
 			if (!child) return;
 
 			if (!(child instanceof Renderer)) {
-				this.#children[this.#current++] = undefined;
-				if (this.#idle.length) this.#rest();
+				children[this.#current++] = undefined;
+				this.#rest();
 				return child;
 			}
 
@@ -846,7 +925,7 @@ class Parallel {
 
 				// the others go on as the current one is read, so whatever they
 				// wait for has started before they are next
-				if (this.#idle.length) this.#rest();
+				this.#rest();
 
 				if (queue.length === 1) return queue[0];
 				// chunks are queued, never changed, the same chunk may be rendered again
@@ -855,13 +934,13 @@ class Parallel {
 					: new Group(queue as Chunk[]);
 			}
 
-			if (child.done) this.#children[this.#current++] = undefined;
+			if (child.done) children[this.#current++] = undefined;
 			else if (child.waiting) return this.#wait(child);
 			else {
 				const output = this.#advance(child);
 
 				if (output) {
-					if (this.#idle.length) this.#rest();
+					this.#rest();
 					return output;
 				}
 			}
@@ -874,7 +953,7 @@ class Parallel {
 		this.#wake();
 
 		const closing: Promise<void>[] = [];
-		for (const child of this.#children)
+		for (const child of this.#children ?? [])
 			if (child instanceof Renderer) closing.push(child.close());
 
 		return Promise.allSettled(closing);
@@ -904,33 +983,55 @@ class Parallel {
 			return;
 		}
 
-		if (wait) {
-			child.waiting = true;
-			wait.then(
-				() => {
-					child.waiting = false;
-
-					// a step goes on to its output without being asked again, so
-					// whatever the child waits for next starts as soon as it can
-					if (!this.#failed && !this.#closed) {
-						const output = this.#advance(child);
-
-						if (output) (child.queue ??= []).push(output);
-						if (
-							!child.done &&
-							!child.waiting &&
-							child !== this.#children[this.#current]
-						)
-							this.#idle.push(child);
-					}
-
-					this.#wake();
-				},
-				(error: unknown) => this.#fail(error),
-			);
-		} else child.done = true;
+		if (wait) this.#resume(child, wait);
+		else child.done = true;
 
 		return output;
+	}
+
+	/**
+	 * Steps a child again once what it waits for is ready. Its own method, so
+	 * children that do not wait allocate nothing for its callbacks.
+	 *
+	 * @param child Child
+	 * @param wait What it waits for
+	 */
+	#resume(child: Renderer, wait: Promise<unknown>) {
+		child.waiting = true;
+		wait.then(
+			() => {
+				child.waiting = false;
+
+				// a step goes on to its output without being asked again, so
+				// whatever the child waits for next starts as soon as it can
+				if (!this.#failed && !this.#closed) {
+					const output = this.#advance(child);
+
+					if (output) Parallel.#queue(child, output);
+					if (
+						!child.done &&
+						!child.waiting &&
+						child !== this.#children![this.#current]
+					)
+						(this.#idle ??= []).push(child);
+				}
+
+				this.#wake();
+			},
+			(error: unknown) => this.#fail(error),
+		);
+	}
+
+	/**
+	 * @param child Child
+	 * @param output What it rendered before it is the current one
+	 */
+	static #queue(child: Renderer, output: Output) {
+		if (typeof output === "string") output = Parallel.#flat(output);
+
+		// most have one before they are read, so there is no room made for more
+		if (child.queue) child.queue.push(output);
+		else child.queue = [output];
 	}
 
 	/**
@@ -942,9 +1043,9 @@ class Parallel {
 	#rest() {
 		const idle = this.#idle;
 
-		if (!idle.length || this.#failed || this.#closed) return false;
+		if (!idle?.length || this.#failed || this.#closed) return false;
 
-		const current = this.#children[this.#current];
+		const current = this.#children![this.#current];
 		let stepped = false;
 		let kept = 0;
 
@@ -955,7 +1056,7 @@ class Parallel {
 			if (child !== current) {
 				const output = this.#advance(child);
 
-				if (output) (child.queue ??= []).push(output);
+				if (output) Parallel.#queue(child, output);
 				// one that waits is added again once it can step
 				if (!child.done && !child.waiting) idle[kept++] = child;
 				stepped = true;

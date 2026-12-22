@@ -124,6 +124,37 @@ await scenario(
 	},
 );
 
+// text is held as a string and as its bytes when it is encoded, so the most a
+// render holds is sampled there
+const { encode } = TextEncoder.prototype;
+const encoded = (name: string, make: () => InstanceType<typeof Render>) =>
+	scenario(`${name}, as it is encoded`, async (peak) => {
+		let n = 0;
+		TextEncoder.prototype.encode = function (text) {
+			const bytes = encode.call(this, text);
+			if (n++ % 20 === 0) peak.sample();
+			return bytes;
+		};
+		try {
+			await sized(make().stream(), peak);
+		} finally {
+			TextEncoder.prototype.encode = encode;
+		}
+	});
+
+await encoded(
+	`HTML, ${rows}-row table, rows in an array`,
+	() => new Render({ markup: table(false) }),
+);
+await encoded(
+	"HTML, 5 MB of paragraphs in an array",
+	() => new Render({ markup: page() }),
+);
+await encoded(
+	"Markdown, 5 MB of paragraphs, no <main>",
+	() => new Render({ markdown: page() }),
+);
+
 // what bounding the queue could cost: time, and how long async children wait
 const time = async (name: string, render: () => Promise<unknown>, runs = 5) => {
 	const times: string[] = [];
