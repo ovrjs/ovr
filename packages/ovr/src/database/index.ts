@@ -556,19 +556,6 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 /** Postgres errors and table relationships shared by database consumers. */
 export class Postgres {
 	/**
-	 * @param error Caught error
-	 * @returns SQLSTATE of a Postgres error, pg puts it in `code` and Bun in `errno`
-	 */
-	static state(error: unknown) {
-		const { code, errno } = (error ?? {}) as {
-			code?: unknown;
-			errno?: unknown;
-		};
-
-		return typeof code === "string" && code.length === 5 ? code : errno;
-	}
-
-	/**
 	 * Migrations a library's tables bring, by table. Tables of one library share
 	 * one list, applied by `database.migrate` in the order it lists them, before the application's.
 	 */
@@ -698,7 +685,7 @@ class Base<T extends readonly Table.Any[]> {
 					return await query;
 				} catch (error) {
 					// queries after an aborted statement fail too, keep the cause
-					if (Postgres.state(error) !== "25P02") failure = error;
+					if (Base.code(error) !== "25P02") failure = error;
 
 					throw error;
 				} finally {
@@ -828,7 +815,7 @@ class Base<T extends readonly Table.Any[]> {
 						(error: unknown) => {
 							const { message } = (error ?? {}) as { message?: unknown };
 							if (
-								Postgres.state(error) === "0A000" &&
+								Base.code(error) === "0A000" &&
 								typeof message === "string" &&
 								message.includes("transaction commands")
 							)
@@ -1221,6 +1208,28 @@ class Base<T extends readonly Table.Any[]> {
 	}
 
 	/**
+	 * Read the [code](https://www.postgresql.org/docs/current/errcodes-appendix.html)
+	 * of a Postgres error, the same with every client.
+	 *
+	 * ```ts
+	 * // lock_not_available
+	 * if (Database.code(error) === "55P03") return c.text("Try again", 503);
+	 * ```
+	 *
+	 * @param error Caught error
+	 * @returns Five-character SQLSTATE, `undefined` for any other error
+	 */
+	static code(error: unknown) {
+		if (!(error instanceof Error)) return;
+
+		const { code, errno } = error as { code?: unknown; errno?: unknown };
+		// pg puts it in `code` and Bun in `errno`, a system error like EPIPE has a number there
+		const state = errno === undefined ? code : errno;
+
+		if (typeof state === "string" && /^[\dA-Z]{5}$/.test(state)) return state;
+	}
+
+	/**
 	 * Check whether an error is a unique constraint violation, for example to
 	 * show it as a form error.
 	 *
@@ -1234,14 +1243,11 @@ class Base<T extends readonly Table.Any[]> {
 	 * @returns `true` for a matching unique violation
 	 */
 	static unique(error: unknown, constraint?: string) {
-		if (!(error instanceof Error)) return false;
-
-		const { constraint: name } = error as { constraint?: unknown };
-
-		// SQLSTATE unique_violation
+		// unique_violation
 		return (
-			Postgres.state(error) === "23505" &&
-			(constraint === undefined || name === constraint)
+			Base.code(error) === "23505" &&
+			(constraint === undefined ||
+				(error as { constraint?: unknown }).constraint === constraint)
 		);
 	}
 }

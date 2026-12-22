@@ -165,6 +165,8 @@ try {
 }
 ```
 
+For any other Postgres error, compare `Database.code(error)` with its [code](https://www.postgresql.org/docs/current/errcodes-appendix.html), such as `"55P03"` for a lock timeout. It reads the same with pg and Bun, and is `undefined` when the error isn't from Postgres.
+
 ## Transact
 
 Pass `database.sql` a callback instead of a template to run its queries as one transaction. It checks out one connection, commits when the callback resolves, and rolls back when it throws. The connection is always released.

@@ -1191,8 +1191,29 @@ describe.each(drivers)("$name", (driver) => {
 					"other_a",
 				),
 			).toBe(true);
+
+			expect(Database.code(error)).toBe("23505");
+			// invalid_text_representation
+			expect(Database.code(other)).toBe("22P02");
 		},
 	);
+
+	test("code reads the SQLSTATE of a Postgres error only", () => {
+		const code = (props: object) =>
+			Database.code(Object.assign(new Error("x"), props));
+
+		expect(code({ code: "55P03" })).toBe("55P03");
+		// Bun puts it in errno
+		expect(code({ code: "ERR_POSTGRES_SERVER_ERROR", errno: "55P03" })).toBe(
+			"55P03",
+		);
+		expect(code({ code: "ERR_POSTGRES_CONNECTION_CLOSED" })).toBe(undefined);
+		// a system error, as long as a SQLSTATE
+		expect(code({ code: "EPIPE", errno: -32 })).toBe(undefined);
+		expect(code({})).toBe(undefined);
+		expect(Database.code({ code: "55P03" })).toBe(undefined);
+		expect(Database.code(undefined)).toBe(undefined);
+	});
 
 	test("check reports differences", async () => {
 		await pool.query(`

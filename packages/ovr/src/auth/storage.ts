@@ -1,4 +1,4 @@
-import { type Database, Postgres } from "../database/index.js";
+import { Database, Postgres } from "../database/index.js";
 import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Codec, Time } from "../util/index.js";
@@ -385,7 +385,7 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 					if (
 						error instanceof Refused ||
 						// the account was deleted meanwhile, its tokens cascade with it
-						Postgres.state(error) === "23503"
+						Database.code(error) === "23503"
 					)
 						return false;
 					throw error;
