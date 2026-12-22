@@ -1,5 +1,12 @@
 # ovr
 
+## 7.0.7
+
+### Patch Changes
+
+- c76770f: Agents that leave out OAuth's `resource` can connect, such as OpenAI's plugin submission portal. With one MCP endpoint mounted it is that endpoint, and a code or refresh token keeps the endpoint the user approved. Several endpoints still need it named, and a wrong one is still refused.
+- 4bbbd7d: Stream a character such as an emoji whole when its two halves are in separate children. In 7.0.6 one could be lost where a long list is split, and before that when the second half rendered later.
+
 ## 7.0.6
 
 ### Patch Changes
