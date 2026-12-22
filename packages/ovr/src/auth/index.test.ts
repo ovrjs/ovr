@@ -3755,21 +3755,23 @@ describe("agents", () => {
 		}
 	});
 
+	/** Answers every name with the addresses, a family without any fails */
+	const resolves = (v4: string[], v6: string[] = []) => {
+		const { Resolver } = process.getBuiltinModule("node:dns").promises;
+		const answer = (addresses: string[]) => async () => {
+			if (!addresses.length) throw new Error("ENODATA");
+			return addresses;
+		};
+		vi.spyOn(Resolver.prototype, "resolve4").mockImplementation(answer(v4));
+		vi.spyOn(Resolver.prototype, "resolve6").mockImplementation(answer(v6));
+	};
+
 	test("metadata documents are fetched from public addresses", async () => {
-		const dns = process.getBuiltinModule("node:dns");
 		const https = process.getBuiltinModule("node:https");
 		const { Readable } = process.getBuiltinModule("node:stream");
 		const { EventEmitter } = process.getBuiltinModule("node:events");
 
-		vi.spyOn(dns, "lookup").mockImplementation(((
-			_hostname: string,
-			_options: unknown,
-			callback: Function,
-		) =>
-			callback(null, [
-				{ address: "8.8.8.8", family: 4 },
-				{ address: "2606:4700::1", family: 6 },
-			])) as any);
+		resolves(["8.8.8.8"], ["2606:4700::1"]);
 		// connects through the lookup, without the network
 		vi.spyOn(https, "get").mockImplementation(((
 			_url: URL,
@@ -3804,16 +3806,11 @@ describe("agents", () => {
 	])(
 		"a %i response is %s: final, or worth retrying",
 		async (status, expected) => {
-			const dns = process.getBuiltinModule("node:dns");
 			const https = process.getBuiltinModule("node:https");
 			const { Readable } = process.getBuiltinModule("node:stream");
 			const { EventEmitter } = process.getBuiltinModule("node:events");
 
-			vi.spyOn(dns, "lookup").mockImplementation(((
-				_hostname: string,
-				_options: unknown,
-				callback: Function,
-			) => callback(null, [{ address: "8.8.8.8", family: 4 }])) as any);
+			resolves(["8.8.8.8"]);
 			vi.spyOn(https, "get").mockImplementation(((
 				_url: URL,
 				options: any,
@@ -3864,6 +3861,96 @@ describe("agents", () => {
 		} finally {
 			Reflect.deleteProperty(https.globalAgent.freeSockets, key);
 			socket.destroy();
+			server.close();
+		}
+	});
+
+	test("a name with any special-use address is refused, in either family", async () => {
+		const https = process.getBuiltinModule("node:https");
+		vi.spyOn(https, "get").mockImplementation(((_url: URL, options: any) => {
+			const request = new (process.getBuiltinModule(
+				"node:events",
+			).EventEmitter)();
+			options.lookup("agent.example", { all: true }, (error: unknown) =>
+				request.emit("error", error ?? new Error("connected")),
+			);
+			return request;
+		}) as any);
+
+		try {
+			for (const [v4, v6] of [
+				[["10.0.0.1"], []],
+				[["8.8.8.8"], ["fd00::1"]],
+				[["8.8.8.8"], ["::7f00:1"]],
+				[["8.8.8.8", "127.0.0.1"], []],
+				[[], ["fec0::1"]],
+				[[], ["3fff::1"]],
+				[[], ["::ffff:10.0.0.1"]],
+			] as [string[], string[]][]) {
+				resolves(v4, v6);
+				expect(
+					await Metadata.fetch(new URL("https://agent.example/client.json")),
+				).toBeUndefined();
+			}
+
+			// a public one is connected to, whichever family has it
+			resolves([], ["2606:4700::1"]);
+			expect(
+				await Metadata.fetch(new URL("https://agent.example/client.json")),
+			).toBeNull();
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	test("a name that never resolves is given up on, not left waiting", async () => {
+		const { Resolver } = process.getBuiltinModule("node:dns").promises;
+		const controller = new AbortController();
+		const cancel = vi.spyOn(Resolver.prototype, "cancel");
+		vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		const never = () => new Promise<never>(() => {});
+		vi.spyOn(Resolver.prototype, "resolve4").mockImplementation(never);
+		vi.spyOn(Resolver.prototype, "resolve6").mockImplementation(never);
+
+		try {
+			const download = Metadata.fetch(new URL("https://slow.example/c.json"));
+			await vi.waitFor(() =>
+				expect(Resolver.prototype.resolve6).toHaveBeenCalled(),
+			);
+			controller.abort();
+			expect(await download).toBeNull();
+			expect(cancel).toHaveBeenCalledOnce();
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	test("a response that switches protocols cannot keep a download slot", async () => {
+		const http = process.getBuiltinModule("node:http");
+		const https = process.getBuiltinModule("node:https");
+		const net = process.getBuiltinModule("node:net");
+		const { once } = process.getBuiltinModule("node:events");
+		const server = net.createServer((socket) => {
+			socket.on("error", () => {});
+			socket.once("data", () =>
+				socket.write(
+					"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+				),
+			);
+		});
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		const { port } = server.address() as { port: number };
+		vi.spyOn(https, "get").mockImplementation((_url, options, callback) =>
+			http.get(new URL(`http://127.0.0.1:${port}/`), options, callback),
+		);
+
+		try {
+			expect(
+				await Metadata.fetch(new URL("https://agent.example/client.json")),
+			).toBeNull();
+		} finally {
+			vi.restoreAllMocks();
 			server.close();
 		}
 	});

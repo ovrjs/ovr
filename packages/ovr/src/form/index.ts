@@ -3190,8 +3190,9 @@ export class Field {
 		if (typeof value === "string") {
 			const text = value.trim();
 			if (!text) return;
-			// decimal only, as a browser sends, so "0x10" is not 16
-			if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)) return text;
+			// decimal only, as a browser sends, so "0x10" is not 16. Digits are
+			// matched one way, two would try every split of a long run of them
+			if (!/^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(text)) return text;
 			value = text;
 		}
 		if (value == null) return;

@@ -977,3 +977,33 @@ describe("describe on object schemas", () => {
 			expect(schema.toJsonSchema().description).toBe("Pair");
 	});
 });
+
+test("a list of many bad items reports the first thousand issues", () => {
+	const item = Schema.object({ a: Schema.string(), b: Schema.string() });
+	let parsed = 0;
+	const counted = item.refine(() => true, "never").describe("Item");
+	const list = Array.from({ length: 100_000 }, () => {
+		const row = {};
+		Object.defineProperty(row, "a", {
+			enumerable: true,
+			get: () => void parsed++,
+		});
+		return row;
+	});
+
+	const { issues } = Schema.array(counted).parse(list);
+	expect(issues).toHaveLength(1000);
+	expect(issues!.at(-1)!.path).toEqual([499, "b"]);
+	// the rest are not read either
+	expect(parsed).toBe(500);
+
+	const keys = Object.fromEntries(
+		Array.from({ length: 5000 }, (_, i) => [`k${i}`, 1]),
+	);
+	expect(Schema.object({}).strict().parse(keys).issues).toHaveLength(1000);
+	expect(
+		Schema.union([Schema.array(item), Schema.array(Schema.string())]).parse(
+			list,
+		).issues,
+	).toHaveLength(1000);
+});

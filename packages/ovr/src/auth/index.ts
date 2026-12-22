@@ -246,7 +246,10 @@ export namespace Auth {
 			/** Name the agent gives itself, not verified */
 			readonly name: string;
 		};
-		/** Host the user returns to after deciding, the agent's own */
+		/**
+		 * Host the user returns to after deciding, the agent's own, or the whole
+		 * address when an app on the user's device opens it
+		 */
 		readonly returns: string;
 		/** Form with Allow, confirmed with the user's passkey, and Deny buttons; custom `children` deny with `formaction="/oauth/deny"`. Allow needs no passkey for a session `auth.login` started with `passkey: false`, of an account with none */
 		readonly Form: (props: JSX.IntrinsicElements["form"]) => JSX.Element;

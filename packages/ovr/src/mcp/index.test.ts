@@ -2610,3 +2610,57 @@ describe("Mcp", () => {
 		expect(second.at(-1).name).toBe("get_later");
 	});
 });
+
+test("a call cannot name far more than it sent", async () => {
+	let ran = 0;
+	const app = new App().use(
+		Route.get("/page")
+			.describe("Page")
+			.use((c) => {
+				ran++;
+				c.text(String(c.url.searchParams.getAll("a").length));
+			}),
+		Route.post("/raw")
+			.describe("Raw")
+			.use((c) => {
+				ran++;
+				c.text("ok");
+			}),
+		new Mcp(),
+	);
+	const call = async (name: string, args: Record<string, unknown>) => {
+		const res = await app.fetch("http://localhost/mcp", {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				"mcp-protocol-version": "2025-11-25",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name, arguments: args },
+			}),
+		});
+		const { result } = await res.json();
+		return [result.isError, result.content[0].text];
+	};
+
+	const long = { ["k".repeat(10_000)]: Array(10_000).fill(1) };
+	for (const name of ["get_page", "post_raw"])
+		expect(await call(name, long)).toEqual([
+			true,
+			"413\n\nArguments too large: at most 4 MB with each value named",
+		]);
+	expect(ran).toBe(0);
+
+	// many values with a short name, or one long value, are what was sent
+	expect(await call("get_page", { a: Array(5000).fill(1) })).toEqual([
+		false,
+		"5000",
+	]);
+	expect(await call("post_raw", { a: "x".repeat(4_000_000) })).toEqual([
+		false,
+		"ok",
+	]);
+});

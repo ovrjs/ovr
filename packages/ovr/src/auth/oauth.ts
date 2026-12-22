@@ -463,6 +463,7 @@ export class OAuth {
 				const pending = await asked(c, result.data.request);
 				if (!pending) return;
 
+				let passkey: string | undefined;
 				if (await passkeyless(c, pending.user)) {
 					// as many as the passkey prompts this replaces
 					if (!(await authorizing(c, "approve"))) return;
@@ -482,21 +483,31 @@ export class OAuth {
 					}
 					// the passkey of the user who was asked
 					if (credential.user !== pending.user) return c.text("Forbidden", 403);
+					passkey = credential.id;
 				}
 
 				const code = Token.random();
-				await storage.tokens.set(code, {
-					kind: "code",
-					user: pending.user,
-					client: pending.client,
-					name: pending.name,
-					resource: pending.resource,
-					scope: "",
-					// compared at the exchange only when the request named it (OAuth 2.1)
-					...(pending.named && { redirect: pending.redirect }),
-					challenge: pending.challenge,
-					expiration: Date.now() + OAuth.lifetime.code,
-				});
+				try {
+					await storage.tokens.set(
+						code,
+						{
+							kind: "code",
+							user: pending.user,
+							client: pending.client,
+							name: pending.name,
+							resource: pending.resource,
+							scope: "",
+							// compared at the exchange only when the request named it (OAuth 2.1)
+							...(pending.named && { redirect: pending.redirect }),
+							challenge: pending.challenge,
+							expiration: Date.now() + OAuth.lifetime.code,
+						},
+						passkey,
+					);
+				} catch (error) {
+					if (!unverified(error)) throw error;
+					return failed();
+				}
 
 				return back(c, pending, { code });
 			});
@@ -750,7 +761,7 @@ export class OAuth {
 
 				return {
 					client: { id: pending.client, name: pending.name },
-					returns: new URL(pending.redirect).host || pending.redirect,
+					returns: OAuth.#returns(pending.redirect),
 					Form: (props) =>
 						Form({
 							...props,
@@ -878,6 +889,16 @@ export class OAuth {
 		if (url.href !== id) return;
 
 		return url;
+	}
+
+	/**
+	 * @param redirect Agent's redirect URI
+	 * @returns Its host, or all of it for an app's own scheme, whose host is
+	 * whatever the app says, such as another site's
+	 */
+	static #returns(redirect: string) {
+		const { protocol, host } = new URL(redirect);
+		return /^https?:$/.test(protocol) ? host : redirect;
 	}
 
 	/**

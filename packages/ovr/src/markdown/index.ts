@@ -591,13 +591,17 @@ export class Writer {
 	 */
 	static #lead(line: string) {
 		// most lines start with a letter, which starts no block
-		if (!/^[\s>=#+\-\d]/.test(line)) return line;
+		if (!/^[\s>=#+\-\d|:]/.test(line)) return line;
 
 		return (
 			line
-				// a quote needs no space after it, a heading takes up to six `#`, and a
-				// line of `=` makes a heading of the one above
-				.replace(/^(\s*)(>|=+$|(?:#{1,6}|[+-]|-{2,})(?=\s|$))/, "$1\\$2")
+				// a quote needs no space after it, a heading takes up to six `#`, a
+				// line of `=` makes a heading of the one above, and one of dashes
+				// and pipes makes a table of it
+				.replace(
+					/^(\s*)(>|=+\s*$|[|:][|:\s]*-[-|:\s]*$|-[-|:\s]*$|(?:#{1,6}|[+-]|-{2,})(?=\s|$))/,
+					"$1\\$2",
+				)
 				// the escape goes before the delimiter, one before a digit is text
 				.replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2")
 		);
@@ -645,7 +649,10 @@ export class Writer {
 			case "menu":
 				return this.#list(node);
 			case "pre":
-				return this.#pre(node);
+				// a fence needs lines of its own, which there are none of in a link
+				return this.#inlined
+					? Writer.#code(Writer.#content(node))
+					: this.#pre(node);
 			case "blockquote": {
 				const text = this.#blocks(children);
 				return text && text.replace(/^/gm, "> ").replace(/^> $/gm, ">");
@@ -717,9 +724,12 @@ export class Writer {
 				node.attrs.class ??
 				"",
 		)?.[1];
-		// the newline HTML ignores after `<pre>`, and a last one, which the
-		// fence's own line break replaces
-		const text = Writer.#content(node).replace(/^\n|\n$/g, "");
+		// line breaks as an HTML parser reads them, since a lone `\r` starts a line
+		// in Markdown too, then without the newline HTML ignores after `<pre>`,
+		// and a last one, which the fence's own line break replaces
+		const text = Writer.#content(node)
+			.replace(/\r\n?/g, "\n")
+			.replace(/^\n|\n$/g, "");
 		const fence = "`".repeat(Math.max(3, Writer.#ticks(text) + 1));
 		return `${fence}${language ?? ""}\n${text}\n${fence}`;
 	}
@@ -1093,7 +1103,7 @@ export class Writer {
 						return Writer.#notes(f, line);
 					})
 			: fields.map((f) => {
-					let line = `- ${Writer.#escape(Writer.#collapse(f.label))} ${Writer.#code(f.name)} (${[Writer.#escape(Writer.#collapse(f.type)), ...f.rules].join(", ")})`;
+					let line = `- ${Writer.#lead(Writer.#escape(Writer.#collapse(f.label)))} ${Writer.#code(f.name)} (${[Writer.#escape(Writer.#collapse(f.type)), ...f.rules].join(", ")})`;
 					if (f.options.length)
 						line += `, options: ${Writer.#codes(f.options)}`;
 					if (f.value.length) line += `, value: ${Writer.#codes(f.value)}`;
@@ -1103,7 +1113,7 @@ export class Writer {
 		// a call an agent can make as it is written, such as a delete beside
 		// each item, on one line, and only that fits in a table's cell
 		if ((tool || cell) && !lines.length && !notes.length)
-			return `${submit || "Submit"}: ${call}`;
+			return `${Writer.#lead(submit || "Submit")}: ${call}`;
 		if (cell) return "";
 
 		return [
@@ -1315,6 +1325,9 @@ export class Writer {
 		return line;
 	}
 
+	/** How many blocks written as inline text hold what is being written */
+	#inlined = 0;
+
 	/**
 	 * @param children Inline nodes
 	 * @param sources Mark where each line of Markdown source starts, for a paragraph
@@ -1325,114 +1338,128 @@ export class Writer {
 
 		for (const child of children) {
 			if (typeof child === "string") {
-				out += Writer.#escape(
-					Writer.#collapse(
-						// as an HTML parser does, so text never reads as source
-						sources ? child.replaceAll(Writer.#source, "\uFFFD") : child,
-					),
-				);
+				out += Writer.#escape(Writer.#collapse(child));
 				continue;
 			}
 
-			switch (child.tag) {
-				case "br":
-					out += "\n";
-					break;
-				case "!":
-					// at each line's first character, so a line of only spaces
-					// marks nothing, and an emphasis around it keeps its spaces outside
-					out += sources
-						? (child.children[0] as string).replace(
-								/(?:^|\r\n?|\n)[^\S\r\n]*(?=\S)/g,
-								`$&${Writer.#source}`,
-							)
-						: child.children[0];
-					break;
-				case "strong":
-				case "b":
-					out += Writer.#wrap(this.#inline(child.children, sources), "**");
-					break;
-				case "em":
-				case "i":
-				case "cite":
-				case "dfn":
-					out += Writer.#wrap(this.#inline(child.children, sources), "_");
-					break;
-				case "del":
-				case "s":
-					out += Writer.#wrap(this.#inline(child.children, sources), "~~");
-					break;
-				case "code":
-				case "kbd":
-				case "samp":
-					out += Writer.#code(Writer.#collapse(Writer.#content(child)));
-					break;
-				case "a": {
-					const label = Writer.#label(child);
-					const text = label
-						? Writer.#escape(label)
-						: this.#inline(child.children, sources).trim();
-					const href = child.attrs.href;
-					const url = href?.startsWith("#") ? href : href && this.#link(href);
-					if (!url) {
-						out += text;
-						break;
-					}
-					const destination = Writer.#destination(url);
-					out +=
-						text === url || !text
-							? `<${destination}>`
-							: `[${text}](${destination})`;
-					break;
-				}
-				case "img": {
-					const url = child.attrs.src && this.#link(child.attrs.src);
-					if (url)
-						out += `![${Writer.#escape(Writer.#alt(child))}](${Writer.#destination(url)})`;
-					break;
-				}
-				case "svg":
-					if (child.attrs.role === "img")
-						out += ` ${Writer.#escape(Writer.#drawing(child))} `;
-					break;
-				case "input":
-				case "select":
-				case "textarea":
-				case "button": {
-					// controls outside of a form do nothing without a script
-					if (!this.#controls) break;
-					const { name, value, type } = child.attrs;
-					if (child.tag === "button") {
-						const label = Writer.#label(child);
-						out += label
-							? Writer.#escape(label)
-							: this.#inline(child.children, sources);
-					}
-					if (!name) break;
-					// a list's row, whose items its tool's form lists
-					if (this.#arrays && Writer.#cell(name, this.#arrays)) break;
-					if (type !== "hidden") {
-						const box = type === "checkbox" || type === "radio";
-						const checked = "checked" in child.attrs;
-						// what it holds now: a box with a value names its row and
-						// says if it is checked, one without is "on" when it is, and
-						// a select is the option chosen
-						const sent = box
-							? (value ?? (checked ? "on" : ""))
-							: child.tag === "select"
-								? (Writer.#chosen(child) ?? "")
-								: (value ?? "");
-						out += ` ${Writer.#code(sent ? `${name}=${sent}` : name)}${
-							box && value !== undefined && checked ? " (checked)" : ""
-						} `;
-					}
+			const text = this.#element(child, sources);
+			// two code spans side by side are apart, their backticks would
+			// otherwise read as one longer run, which ends neither
+			if (out.endsWith("`") && /^\0?`/.test(text)) out += " ";
+			out += text;
+		}
+
+		return out;
+	}
+
+	/**
+	 * @param child Inline element, or a block within one
+	 * @param sources Mark where each line of Markdown source starts, for a paragraph
+	 * @returns Inline Markdown
+	 */
+	#element(child: Node, sources: boolean): string {
+		let out = "";
+
+		switch (child.tag) {
+			case "br":
+				out += "\n";
+				break;
+			case "!":
+				// at each line's first character, so a line of only spaces
+				// marks nothing, and an emphasis around it keeps its spaces outside
+				out += sources
+					? (child.children[0] as string).replace(
+							/(?:^|\r\n?|\n)[^\S\r\n]*(?=\S)/g,
+							`$&${Writer.#source}`,
+						)
+					: child.children[0];
+				break;
+			case "strong":
+			case "b":
+				out += Writer.#wrap(this.#inline(child.children, sources), "**");
+				break;
+			case "em":
+			case "i":
+			case "cite":
+			case "dfn":
+				out += Writer.#wrap(this.#inline(child.children, sources), "_");
+				break;
+			case "del":
+			case "s":
+				out += Writer.#wrap(this.#inline(child.children, sources), "~~");
+				break;
+			case "code":
+			case "kbd":
+			case "samp":
+				out += Writer.#code(Writer.#collapse(Writer.#content(child)));
+				break;
+			case "a": {
+				const label = Writer.#label(child);
+				const text = label
+					? Writer.#escape(label)
+					: this.#inline(child.children, sources).trim();
+				const href = child.attrs.href;
+				const url = href?.startsWith("#") ? href : href && this.#link(href);
+				if (!url) {
+					out += text;
 					break;
 				}
-				default:
-					out += Writer.#isBlock(child)
-						? ` ${this.#blocks(child.children, "\n")} `
-						: this.#inline(child.children, sources);
+				const destination = Writer.#destination(url);
+				out +=
+					text === url || !text
+						? `<${destination}>`
+						: `[${text}](${destination})`;
+				break;
 			}
+			case "img": {
+				const url = child.attrs.src && this.#link(child.attrs.src);
+				if (url)
+					out += `![${Writer.#escape(Writer.#alt(child))}](${Writer.#destination(url)})`;
+				break;
+			}
+			case "svg":
+				if (child.attrs.role === "img")
+					out += ` ${Writer.#escape(Writer.#drawing(child))} `;
+				break;
+			case "input":
+			case "select":
+			case "textarea":
+			case "button": {
+				// controls outside of a form do nothing without a script
+				if (!this.#controls) break;
+				const { name, value, type } = child.attrs;
+				if (child.tag === "button") {
+					const label = Writer.#label(child);
+					out += label
+						? Writer.#escape(label)
+						: this.#inline(child.children, sources);
+				}
+				if (!name) break;
+				// a list's row, whose items its tool's form lists
+				if (this.#arrays && Writer.#cell(name, this.#arrays)) break;
+				if (type !== "hidden") {
+					const box = type === "checkbox" || type === "radio";
+					const checked = "checked" in child.attrs;
+					// what it holds now: a box with a value names its row and
+					// says if it is checked, one without is "on" when it is, and
+					// a select is the option chosen
+					const sent = box
+						? (value ?? (checked ? "on" : ""))
+						: child.tag === "select"
+							? (Writer.#chosen(child) ?? "")
+							: (value ?? "");
+					out += ` ${Writer.#code(sent ? `${name}=${sent}` : name)}${
+						box && value !== undefined && checked ? " (checked)" : ""
+					} `;
+				}
+				break;
+			}
+			default:
+				if (Writer.#isBlock(child)) {
+					this.#inlined++;
+					out += ` ${this.#blocks(child.children, "\n")} `;
+					this.#inlined--;
+				} else out += this.#inline(child.children, sources);
 		}
 
 		return out;
@@ -1692,7 +1719,12 @@ export class Writer {
 	 */
 	static #code(text: string) {
 		// one line, so a value cannot start a line of its own, such as a form
-		text = text.replace(/\s*[\r\n]+\s*/g, " ");
+		// Each run of whitespace is matched once: a pattern for one around a line
+		// break would search a long run of spaces again from each of them
+		if (/[\r\n]/.test(text))
+			text = text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run));
+		// without text it is only backticks, which a later span's would close
+		text ||= " ";
 		const ticks = "`".repeat(Writer.#ticks(text) + 1);
 		const pad = /^`|`$|^ .* $/.test(text) ? " " : "";
 		return `${ticks}${pad}${text}${pad}${ticks}`;
@@ -1724,8 +1756,11 @@ export class Writer {
 	 * @returns Text wrapped in the marker, with outer whitespace kept outside
 	 */
 	static #wrap(text: string, marker: string) {
-		const [, before, inner, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-		return inner ? `${before}${marker}${inner}${marker}${after}` : text;
+		const inner = text.trim();
+		if (!inner) return text;
+
+		const start = text.length - text.trimStart().length;
+		return `${text.slice(0, start)}${marker}${inner}${marker}${text.slice(start + inner.length)}`;
 	}
 
 	/**
@@ -1735,10 +1770,12 @@ export class Writer {
 	static #escape(text: string) {
 		// most text has none of these characters, and one test costs less than
 		// the replaces below, which each read all of it
-		if (!/[\\`*[\]<~&_]/.test(text)) return text;
+		if (!/[\\`*[\]<~&_\0]/.test(text)) return text;
 
 		return (
 			text
+				// as an HTML parser does, so text never reads as source
+				.replaceAll(Writer.#source, "\uFFFD")
 				.replace(/[\\`*[\]<]/g, "\\$&")
 				// a run of `~`, which strikes text through or opens a fence, and not
 				// one alone, as in `~/projects`; and a character reference

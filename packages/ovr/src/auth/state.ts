@@ -273,8 +273,10 @@ export class State {
 	 *
 	 * @param user ID of the user who signed in
 	 * @param passkey `false` lets the user allow an agent without a passkey
+	 * @param credential ID of the passkey they signed in with, if they did
+	 * @throws {Issue} When the passkey was removed meanwhile
 	 */
-	async login(user: string, passkey = true) {
+	async login(user: string, passkey = true, credential?: string) {
 		this.#origin();
 		if (!user.trim() || Codec.encode(user).length > 1024)
 			throw new TypeError("Auth user ID must contain 1 to 1024 UTF-8 bytes");
@@ -287,7 +289,11 @@ export class State {
 			expiration: now + this.options.idle,
 			started: now,
 		};
-		await this.options.sessions.set(session.id, { ...session, passkey });
+		await this.options.sessions.set(
+			session.id,
+			{ ...session, passkey },
+			credential,
+		);
 		this.#passkey = passkey;
 		this.#set(
 			State.#cookie,

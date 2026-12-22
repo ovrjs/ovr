@@ -165,6 +165,26 @@ export class Header {
 	}
 
 	/**
+	 * Only the spaces and tabs HTTP allows around a value. `String.trim` also
+	 * removes others, such as a no-break space, which a browser keeps as part of
+	 * a cookie's name: one that starts with it is not held to the rules of a
+	 * `__Host-` cookie, so it must not be read as one.
+	 *
+	 * @param header Header value
+	 * @param start Where to start
+	 * @param end Where to end
+	 * @returns The text between them, without the whitespace around it
+	 */
+	static #trim(header: string, start: number, end: number) {
+		while (start < end && (header[start] === " " || header[start] === "\t"))
+			start++;
+		while (end > start && (header[end - 1] === " " || header[end - 1] === "\t"))
+			end--;
+
+		return header.slice(start, end);
+	}
+
+	/**
 	 * @param header header value to parse
 	 * @param parameter The header's parameters, whose names are
 	 * case-insensitive and whose values can be quoted, a cookie's are neither
@@ -191,7 +211,7 @@ export class Header {
 					continue;
 				}
 
-				let key = header.slice(cursor, equal).trim();
+				let key = Header.#trim(header, cursor, equal);
 				if (parameter) key = key.toLowerCase();
 				let value: string;
 				let quoted = false;
@@ -208,7 +228,7 @@ export class Header {
 					semi = header.indexOf(";", i);
 					if (semi === -1) semi = headerLength;
 				} else {
-					value = header.slice(start, semi).trim();
+					value = Header.#trim(header, start, semi);
 					// a cookie's quotes are within its ";", so one cannot take in
 					// the cookies after it
 					if (/^".*"$/s.test(value)) value = value.slice(1, -1);

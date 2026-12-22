@@ -3,6 +3,7 @@ import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Codec, Time } from "../util/index.js";
 import type { Auth } from "./index.js";
+import { Issue } from "./issue.js";
 
 /**
  * A value, or a promise of it, from storage.
@@ -43,7 +44,8 @@ export namespace Storage {
 
 	/** Revocable sessions shared by all instances. */
 	export interface Sessions {
-		set(id: string, session: Session): Result<void>;
+		/** Store a session, only while the passkey that starts it, if one does, is still there. */
+		set(id: string, session: Session, credential?: string): Result<void>;
 		/** Return a session, or nothing if it has expired or been revoked. */
 		get(id: string): Result<Session | null | undefined>;
 		/** Move a session's expiration later, never earlier. */
@@ -306,11 +308,14 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 		/**
 		 * @param token Code or token, stored by its hash
 		 * @param row Token data
+		 * @param credential ID of the passkey that allowed it, if one did
 		 */
-		set: async (token: string, row: Storage.Token) => {
+		set: async (token: string, row: Storage.Token, credential?: string) => {
 			this.#oauth = true;
 			await this.#prune();
-			await this.#insert(this.#db.sql, token, row);
+			await this.#confirmed(row.user, credential, (sql) =>
+				this.#insert(sql, token, row),
+			);
 		},
 		/**
 		 * Uses a code or refresh token once, in one transaction with the tokens
@@ -476,6 +481,33 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 	}
 
 	/**
+	 * Write what a passkey allows only while it is still there. Removing one
+	 * ends the user's sessions and agents, so one it verified just before is
+	 * either among them, or refused.
+	 *
+	 * @param user User ID
+	 * @param credential Passkey's ID, `undefined` for what needs none
+	 * @param write Writes the rows
+	 * @throws {Issue} When the passkey was removed
+	 */
+	async #confirmed(
+		user: string,
+		credential: string | undefined,
+		write: (sql: Database.Tag) => Promise<unknown>,
+	) {
+		if (credential === undefined) return write(this.#db.sql);
+
+		await this.#db.sql(async (t) => {
+			// waits for a removal, which holds the same lock
+			await Storage.#lock(t.sql, Storage.credentials, user);
+			const rows =
+				await t.sql`SELECT 1 FROM ${Storage.credentials} WHERE id = ${credential}`;
+			if (!rows.length) throw new Issue("credential");
+			await write(t.sql);
+		});
+	}
+
+	/**
 	 * @param sql SQL tag to insert with
 	 * @param token Code or token, stored by its hash
 	 * @param row Token data
@@ -554,10 +586,14 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 
 	/** Browser sessions */
 	readonly sessions: Storage.Sessions = {
-		set: async (_, session) => {
+		set: async (_, session, credential) => {
 			await this.#prune();
-			await this.#db
-				.sql`INSERT INTO ${Storage.sessions} ${this.#db.sql.values(Storage.sessions, session)}`;
+			await this.#confirmed(
+				session.user,
+				credential,
+				(sql) =>
+					sql`INSERT INTO ${Storage.sessions} ${sql.values(Storage.sessions, session)}`,
+			);
 		},
 		get: async (id) =>
 			(

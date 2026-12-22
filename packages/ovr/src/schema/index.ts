@@ -67,15 +67,24 @@ export class Validation {
 	}
 
 	/**
-	 * Add issues to a list, one at a time, since spreading a very long list
-	 * into `push` overflows the stack.
+	 * Most issues a parse reports. Each is an error with its own path, so a list
+	 * of many bad items would otherwise take far more memory than the list.
+	 */
+	static readonly most = 1000;
+
+	/**
+	 * Add issues to a list, up to the most a parse reports, one at a time, since
+	 * spreading a very long list into `push` overflows the stack.
 	 *
 	 * @template I Issue
 	 * @param issues List to add to
 	 * @param more Issues to add
 	 */
 	static append<I>(issues: I[], more: readonly I[]) {
-		for (const issue of more) issues.push(issue);
+		for (const issue of more) {
+			if (issues.length >= Validation.most) return;
+			issues.push(issue);
+		}
 	}
 
 	/**
@@ -815,6 +824,7 @@ export class Schema<Output>
 							// the first failure's list is new, so it is reused
 							if (issues) Validation.append(issues, result.issues);
 							else issues = result.issues;
+							if (issues.length >= Validation.most) break;
 						} else {
 							data[i] = result;
 						}
@@ -857,11 +867,13 @@ export class Schema<Output>
 						for (const [name, next] of Object.entries(value)) {
 							if (!Object.hasOwn(def.shape, name)) {
 								if (def.mode === "strict") {
-									(issues ??= []).push({
-										expected: "never",
-										path: [...path, name],
-										message: "Unexpected key",
-									});
+									Validation.append((issues ??= []), [
+										{
+											expected: "never",
+											path: [...path, name],
+											message: "Unexpected key",
+										},
+									]);
 								} else {
 									Validation.own(data, name, next);
 								}

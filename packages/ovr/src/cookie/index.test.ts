@@ -51,6 +51,31 @@ describe("Cookie Manager", () => {
 			expect(cookie.get("baz")).toBe("hello world");
 		});
 
+		test("a name with other whitespace around it is another cookie's", () => {
+			// a sibling subdomain can set each, a browser holds only the exact
+			// prefix to the rules of a `__Host-` cookie
+			for (const space of [
+				"\u00a0",
+				"\u2000",
+				"\u3000",
+				"\ufeff",
+				"\v",
+				"\f",
+			]) {
+				const { c } = createMockContext(
+					`${space}__Host-session=theirs; __Host-session${space}=theirs; __Host-session=ours`,
+				);
+				const cookie = new Cookie(c);
+				expect(cookie.get("__Host-session")).toBe("ours");
+				expect(cookie.get(`${space}__Host-session`)).toBe("theirs");
+			}
+
+			const { c } = createMockContext(" \t a \t = \t b c \t ; \t d = e ");
+			const cookie = new Cookie(c);
+			expect(cookie.get("a")).toBe("b c");
+			expect(cookie.get("d")).toBe("e");
+		});
+
 		test("an open quote ends at the semicolon, not at the next quote", () => {
 			const { c } = createMockContext('a="; session=token; b="');
 			const cookie = new Cookie(c);

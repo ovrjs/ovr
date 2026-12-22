@@ -159,8 +159,9 @@ export class Handlers {
 		const enter = async (
 			c: State.Context & Pick<Context, "redirect">,
 			user: string,
+			credential?: string,
 		) => {
-			await state(c).login(user);
+			await state(c).login(user, true, credential);
 			c.redirect(state(c).resume(redirect), 303);
 		};
 		const guard =
@@ -226,10 +227,10 @@ export class Handlers {
 			.use(guard("login"), async (c) => {
 				// bound the body before verification
 				if (!(await Issue.data(c))) throw new Issue("login request");
-				await enter(
-					c,
-					(await new Passkey(c, state(c)).login(storage.credentials)).user,
+				const { user, id } = await new Passkey(c, state(c)).login(
+					storage.credentials,
 				);
+				await enter(c, user, id);
 			});
 		const logout = Route.post(paths.logout).use(guard("logout"), async (c) => {
 			await state(c).logout();
@@ -359,7 +360,7 @@ export class Handlers {
 				);
 				if (credential.user !== session.user) throw new Issue("user");
 				// a session that starts now, in place of the old one
-				await state(c).login(session.user);
+				await state(c).login(session.user, true, credential.id);
 				c.res.status = 204;
 				c.res.body = null;
 			});

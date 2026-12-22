@@ -34,16 +34,18 @@ export class Metadata {
 		"203.0.113.0/24",
 		"224.0.0.0/4",
 		"240.0.0.0/4",
-		"::/128",
-		"::1/128",
+		"::/96",
 		"64:ff9b::/96",
 		"64:ff9b:1::/48",
 		"100::/64",
 		"2001::/23",
 		"2001:db8::/32",
 		"2002::/16",
+		"3fff::/20",
+		"5f00::/16",
 		"fc00::/7",
 		"fe80::/10",
+		"fec0::/10",
 		"ff00::/8",
 	];
 
@@ -88,14 +90,33 @@ export class Metadata {
 						agent: false,
 						headers: init.headers,
 						signal: init.signal,
-						lookup: (hostname, options, callback) =>
-							dns.lookup(hostname, { ...options, all: true }, (error, all) => {
-								if (error) return callback(error, "", 0);
-								if (!all.length || all.some(({ address }) => special(address)))
-									return callback(new Refused(), "", 0);
-								if (options.all) return (callback as Function)(null, all);
-								callback(null, all[0]!.address, all[0]!.family);
-							}),
+						lookup: async (hostname, options, callback) => {
+							// Not `dns.lookup`, which cannot be stopped and holds one of the
+							// few threads Node resolves names on, so a name whose server
+							// never answers would keep every other connection waiting
+							const resolver = new dns.promises.Resolver({
+								timeout: Time.second,
+								tries: 2,
+							});
+							init.signal.addEventListener("abort", () => resolver.cancel(), {
+								once: true,
+							});
+							const [v4, v6] = await Promise.allSettled([
+								resolver.resolve4(hostname),
+								resolver.resolve6(hostname),
+							]);
+							const all = [
+								...(v4.status === "fulfilled" ? v4.value : []),
+								...(v6.status === "fulfilled" ? v6.value : []),
+							].map((address) => ({ address, family: net.isIP(address) }));
+
+							if (!all.length)
+								return callback((v4 as PromiseRejectedResult).reason, "", 0);
+							if (all.some(({ address }) => special(address)))
+								return callback(new Refused(), "", 0);
+							if (options.all) return (callback as Function)(null, all);
+							callback(null, all[0]!.address, all[0]!.family);
+						},
 					},
 					(res) => {
 						const status = res.statusCode ?? 0;
@@ -113,7 +134,10 @@ export class Metadata {
 						);
 					},
 				)
-				.on("error", reject);
+				.on("error", reject)
+				// a connection can end with neither, such as after a 101, and the
+				// download would never settle. After a response this does nothing
+				.on("close", () => reject(new Error("Connection closed")));
 		});
 	};
 

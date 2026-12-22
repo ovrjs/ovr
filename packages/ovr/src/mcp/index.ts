@@ -1011,6 +1011,11 @@ export class Mcp<P extends string = string> {
 				Number(Boolean(shape?.[b]?.streaming)),
 		);
 
+		// a list repeats its name for each value, so a small request could name
+		// far more than it sent
+		const limit = this.#app!.memory;
+		let size = 0;
+
 		for (const [name, value] of ordered) {
 			const field =
 				shape && Object.hasOwn(shape, name) ? shape[name] : undefined;
@@ -1018,6 +1023,7 @@ export class Mcp<P extends string = string> {
 			if (pathParams.has(name) && !field) continue;
 
 			for (const [at, item, leaf] of Submission.entries(field, name, value)) {
+				size += at.length;
 				if (!read && leaf?.type === "file") {
 					const file = Mcp.#upload(item);
 					if (!file)
@@ -1032,8 +1038,18 @@ export class Mcp<P extends string = string> {
 							true,
 						);
 					entries.push([at, file]);
-				} else if (read) url.searchParams.append(at, Submission.sent(item));
-				else entries.push([at, Submission.sent(item)]);
+				} else {
+					const text = Submission.sent(item);
+					size += text.length;
+					if (read) url.searchParams.append(at, text);
+					else entries.push([at, text]);
+				}
+
+				if (size > limit)
+					return Mcp.#result(
+						`413\n\nArguments too large: at most ${Mcp.#size(limit)} with each value named`,
+						true,
+					);
 			}
 		}
 

@@ -71,6 +71,68 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 
 		beforeEach(() => pool.query("TRUNCATE auth_challenges, auth_sessions"));
 
+		test("removing a passkey ends what it is signing in at the same time", async () => {
+			const credential = (id: string, user: string) => ({
+				id,
+				user,
+				publicKey: "key",
+				counter: 0,
+				eligible: false,
+				backedUp: false,
+				created: 1,
+				origin: "https://example.com",
+				name: null,
+			});
+			const outcomes = new Set<string>();
+
+			for (let i = 0; i < 40; i++) {
+				const user = `remove-${i}`;
+				for (const id of [`lost-${i}`, `kept-${i}`])
+					await db.sql`INSERT INTO ${Storage.credentials} ${db.sql.values(Storage.credentials, credential(id, user))}`;
+				const expiration = Date.now() + 60_000;
+				const wait = (ms: number) =>
+					new Promise((resolve) => setTimeout(resolve, ms));
+
+				const [session, code, removed] = await Promise.allSettled([
+					wait(i % 4).then(() =>
+						storage.sessions.set(
+							`thief-${i}`,
+							{ id: `thief-${i}`, user, expiration, started: 1, passkey: true },
+							`lost-${i}`,
+						),
+					),
+					wait(i % 3).then(() =>
+						storage.tokens.set(
+							`code-${i}`,
+							{
+								kind: "code",
+								user,
+								client: "https://agent.example/client.json",
+								name: "Agent",
+								resource: "https://example.com/mcp",
+								scope: "",
+								expiration,
+							},
+							`lost-${i}`,
+						),
+					),
+					wait(i % 2).then(() =>
+						storage.passkeys.remove(user, `lost-${i}`, "own"),
+					),
+				]);
+				outcomes.add(session.status).add(code.status);
+				expect(removed).toEqual({ status: "fulfilled", value: true });
+
+				// stored first and then removed, or refused, and never left behind
+				for (const table of [Storage.sessions, Storage.tokens])
+					expect(
+						await db.sql`SELECT id FROM ${table} WHERE ${table.columns.user} = ${user}`,
+					).toEqual([]);
+			}
+			// both orders happened
+			expect(outcomes).toEqual(new Set(["fulfilled", "rejected"]));
+		});
+
 		test("replay revokes tokens being issued concurrently in the same family", async () => {
 			const row: Storage.Token = {
 				kind: "refresh",

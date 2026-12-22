@@ -2671,3 +2671,21 @@ test("text fields read the same whether or not they arrive whole", async () => {
 		expect(await result.data.photo.text()).toBe("file");
 	}
 });
+
+test("a long run of digits is not a number, and is refused at once", () => {
+	const start = performance.now();
+	for (const text of [`${"1".repeat(500_000)}x`, `${"1".repeat(500_000)}.x`])
+		expect(Field.number().parse(text).issues?.[0]?.message).toBe(
+			"Enter a number",
+		);
+	// it was minutes, when every split of the digits was tried
+	expect(performance.now() - start).toBeLessThan(1000);
+
+	for (const [text, value] of [
+		["1.", 1],
+		["+.5", 0.5],
+		["-1.5e3", -1500],
+		["007", 7],
+	] as const)
+		expect(Field.number().parse(text).data).toBe(value);
+});

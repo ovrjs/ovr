@@ -80,6 +80,9 @@ class Part extends Request {
 	/** Part body */
 	declare readonly body: ReadableStream<Uint8Array<ArrayBuffer>>;
 
+	/** Most headers a part may have */
+	static readonly #headers = 64;
+
 	/** Signal of the request the part is from */
 	readonly #signal: AbortSignal;
 
@@ -104,6 +107,11 @@ class Part extends Request {
 			const colon = line.indexOf(":");
 
 			if (colon !== -1) {
+				// a browser sends two or three, and in Bun the cost of `Headers`
+				// grows with the square of their number
+				if (headers.length === Part.#headers)
+					throw new Malformed("Too Many Part Headers");
+
 				headers.push([
 					line.slice(0, colon).trim(),
 					// no need to trim value - Headers.set does this already

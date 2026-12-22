@@ -7,6 +7,7 @@ import { Schema } from "../schema/index.js";
 import { Table } from "../table/index.js";
 import { Tester } from "../test/index.js";
 import { Auth } from "./index.js";
+import { Storage } from "./storage.js";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeEach, expect, test } from "vitest";
 
@@ -206,6 +207,48 @@ test("removing a passkey signs the user out everywhere else, agents too", async 
 	expect(await (await laptop.fetch(list)).json()).toHaveLength(1);
 	expect(await (await laptop.fetch(agents)).json()).toEqual([]);
 	expect(await (await sam.fetch(list)).json()).toHaveLength(1);
+});
+
+test("a passkey removed as it signs in starts nothing", async () => {
+	const { app, list, remove } = setup();
+	const laptop = new Tester({ app, user: "ross" });
+	const storage = Storage.of(database);
+	const session = {
+		id: "thief",
+		user: "ross",
+		expiration: Date.now() + 60_000,
+		started: Date.now(),
+		passkey: true,
+	};
+	const code: Storage.Token = {
+		kind: "code",
+		user: "ross",
+		client: "https://agent.example/client.json",
+		name: "Agent",
+		resource: `${origin}/mcp`,
+		scope: "",
+		expiration: Date.now() + 60_000,
+	};
+
+	// verified before the removal, which ends what it started
+	await storage.sessions.set("thief", session, "first");
+	expect(await storage.sessions.get("thief")).toBeDefined();
+	await laptop.fetch(remove, { data: { id: "first" } });
+	expect(await storage.sessions.get("thief")).toBeUndefined();
+
+	// and stored after it, which is refused
+	await expect(storage.sessions.set("thief", session, "first")).rejects.toThrow(
+		"Invalid credential",
+	);
+	await expect(storage.tokens.set("code", code, "first")).rejects.toThrow(
+		"Invalid credential",
+	);
+	expect(await storage.sessions.get("thief")).toBeUndefined();
+
+	// another passkey of theirs still signs in
+	await storage.sessions.set("own", { ...session, id: "own" }, "laptop");
+	expect(await storage.sessions.get("own")).toBeDefined();
+	expect(await (await laptop.fetch(list)).json()).toHaveLength(1);
 });
 
 test("two removals at once leave one passkey", async () => {

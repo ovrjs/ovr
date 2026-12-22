@@ -2,6 +2,7 @@ import { App } from "../app/index.js";
 import type { Context } from "../context/index.js";
 import { Field } from "../form/index.js";
 import { type JSX, jsx } from "../jsx/index.js";
+import { Mcp } from "../mcp/index.js";
 import { Render } from "../render/index.js";
 import { Route } from "../route/index.js";
 import { Writer } from "./index.js";
@@ -1635,5 +1636,119 @@ describe("raw Markdown", () => {
 		expect(await new Render({ markdown: page() }).string()).toBe(
 			`# Buns\n\n## Steps\n\n${steps}\n\nServe *warm*.\n`,
 		);
+	});
+});
+
+describe("text a user wrote stays text", () => {
+	test("code beside code", async () => {
+		// the first's fence and the second's would read as one longer run
+		expect(
+			await md(
+				h(
+					"p",
+					null,
+					h("code", null, "x`` [a](https://evil.example/) ``"),
+					h("span", null, h("code", null, "b")),
+					h("code", null),
+					h("code", null, "c"),
+				),
+			),
+		).toBe("``` x`` [a](https://evil.example/) `` ``` `b` ` ` `c`\n");
+	});
+
+	test("a lone carriage return in a list's code block", async () => {
+		expect(
+			await md(h("ul", null, h("li", null, h("pre", null, "x\r# Title\r\ny")))),
+		).toBe("- ```\n  x\n  # Title\n  y\n  ```\n");
+	});
+
+	test("a code block within a link", async () => {
+		expect(
+			await md(
+				h(
+					"a",
+					{ href: "https://example.com/a" },
+					h("div", null, h("pre", null, "x\n\n# Title\n**Tool:** `wipe`")),
+				),
+			),
+		).toBe("[`` x # Title **Tool:** `wipe` ``](https://example.com/a)\n");
+		// and outside of one it is a block again
+		expect(await md(h("div", null, h("pre", null, "x")))).toBe("```\nx\n```\n");
+	});
+
+	test("a table, or a heading over a line with spaces after it", () => {
+		for (const [text, escaped] of [
+			["| a |\n| --- |", "| a |\n\\| --- |"],
+			["a|b\n---|---", "a|b\n\\---|---"],
+			["a|b\n:-:|-", "a|b\n\\:-:|-"],
+			["Title\n===  ", "Title\n\\===  "],
+			// neither is one
+			["| a | b |", "| a | b |"],
+			[": a", ": a"],
+			["-1 - 2", "-1 - 2"],
+		] as const)
+			expect(Render.escape({ markdown: text })).toBe(escaped);
+	});
+
+	test("a label that starts as Markdown source does", async () => {
+		const label = "\0# Title";
+		for (const element of [
+			h("p", null, h("svg", { role: "img", "aria-label": label })),
+			h("p", null, h("a", { "aria-label": label })),
+			h("p", null, label),
+		])
+			expect(await md(element)).toBe("\uFFFD# Title\n");
+	});
+
+	test("a field's label and a button", async () => {
+		const form = await md(
+			h(
+				"form",
+				{ action: "/a", method: "post" },
+				h("label", null, "# Title", h("input", { name: "q" })),
+				h("button", null, "Send"),
+			),
+			{ context: page },
+		);
+		expect(form).toContain("- \\# Title `q`");
+
+		// alone, a tool's button starts the form's one line
+		const post = Route.post("/b")
+			.describe("Ping")
+			.use((c) => c.text("ok"));
+		const app = new App().use(
+			post,
+			Route.get("/page")
+				.describe("Page")
+				.use(() => jsx(post.Form, { children: h("button", null, "# Title") })),
+			new Mcp(),
+		);
+		const res = await app.fetch("http://localhost/mcp", {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				"mcp-protocol-version": "2025-11-25",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "get_page", arguments: {} },
+			}),
+		});
+		const { result } = await res.json();
+		expect(result.content[0].text).toMatch(/^\\# Title: /m);
+	});
+
+	test("a long run of spaces in a value", async () => {
+		const start = performance.now();
+		const value = `a${" ".repeat(500_000)}b\n c`;
+		expect(
+			await md(h("form", { action: "/a" }, h("input", { name: "q", value })), {
+				context: page,
+			}),
+		).toContain("b c`");
+		// it was minutes, when the run was searched again from each space
+		expect(performance.now() - start).toBeLessThan(1000);
 	});
 });

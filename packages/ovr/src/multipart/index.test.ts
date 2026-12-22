@@ -1763,3 +1763,20 @@ it("names its errors as types too", () => {
 	if (limit(error)) expectTypeOf(error).toEqualTypeOf<Multipart.Limit>();
 	expectTypeOf<Multipart.Unsupported>().toExtend<Multipart.Malformed>();
 });
+
+it("limits the headers of a part", async () => {
+	const request = (extra: number) =>
+		new Request("http://localhost", {
+			method: "POST",
+			headers: { "content-type": "multipart/form-data; boundary=b" },
+			body: `--b\r\n${Array.from({ length: extra }, (_, i) => `x-${i}: 1\r\n`).join("")}Content-Disposition: form-data; name="a"\r\n\r\nvalue\r\n--b--\r\n`,
+		});
+
+	const [part] = await Array.fromAsync(new Multipart(request(63)), (part) =>
+		part.text(),
+	);
+	expect(part).toBe("value");
+	await expect(Array.fromAsync(new Multipart(request(64)))).rejects.toThrow(
+		new Multipart.Malformed("Too Many Part Headers"),
+	);
+});
