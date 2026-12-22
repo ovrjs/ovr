@@ -1,5 +1,12 @@
 # ovr
 
+## 7.0.6
+
+### Patch Changes
+
+- 98a6a6f: Lists parsed by a schema, and rows read from a database, take only the memory their items need. A list of a few items took up to three times as much for as long as it was kept.
+- 94c8c06: Rendering takes less memory. A long list is encoded a piece at a time, so a large page is no longer held twice as it is sent, a render allocates about half as much for each element, and a table written as Markdown holds its rows as text instead of elements.
+
 ## 7.0.5
 
 ### Patch Changes

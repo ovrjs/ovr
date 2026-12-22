@@ -6,7 +6,7 @@
 		"check": "tsc"
 	},
 	"dependencies": {
-		"ovr": "7.0.5"
+		"ovr": "7.0.6"
 	},
 	"devDependencies": {
 		"@remix-run/multipart-parser": "^0.16.3",
