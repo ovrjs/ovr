@@ -802,7 +802,8 @@ export class Schema<Output>
 					if (!Array.isArray(v))
 						return Schema.#issue("Array", path, def.message);
 
-					const data: unknown[] = [];
+					// its exact size, a list grown an item at a time keeps room for more
+					const data: unknown[] = new Array(v.length);
 					let issues: Failure[] | undefined;
 
 					for (let i = 0; i < v.length; i++) {
@@ -815,7 +816,7 @@ export class Schema<Output>
 							if (issues) Validation.append(issues, result.issues);
 							else issues = result.issues;
 						} else {
-							data.push(result);
+							data[i] = result;
 						}
 					}
 

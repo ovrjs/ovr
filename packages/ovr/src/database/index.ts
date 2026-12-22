@@ -303,7 +303,7 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 			base.type === "object" && fields
 				? Sql.#decoder(base.shape, fields)
 				: undefined;
-		const data: Row[] = [];
+		const data: Row[] = new Array(rows.length);
 		const issues: Schema.Issue[] = [];
 
 		for (let i = 0; i < rows.length; i++) {
@@ -314,7 +314,7 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 					issues.push(
 						new Schema.Issue(issue.expected, [i, ...issue.path], issue.message),
 					);
-			} else data.push(result.data);
+			} else data[i] = result.data;
 		}
 
 		if (issues.length) throw new Schema.AggregateIssue(issues);
