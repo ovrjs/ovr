@@ -4742,14 +4742,6 @@ describe("agents", () => {
 		expect(await error({ response_type: "code", resource: mcp })).toContain(
 			"(invalid_request)",
 		);
-		expect(
-			await error({
-				response_type: "code",
-				code_challenge: await challenge(),
-				code_challenge_method: "S256",
-			}),
-		).toContain("(invalid_target)");
-
 		// only the mounted MCP endpoint, not any URL on the origin
 		for (const other of [`${origin}/notes`, `${mcp}/`, `${mcp}?x=1`])
 			expect(
@@ -4760,6 +4752,185 @@ describe("agents", () => {
 					resource: other,
 				}),
 			).toContain("(invalid_target)");
+	});
+
+	describe("resource", () => {
+		const admin = `${origin}/admin/mcp`;
+
+		/** @returns Requests of an agent, each with the `resource` given, if any */
+		const requests = (several = false) => {
+			const { app, auth, browser } = agents();
+			const add = () => app.use(new Mcp({ auth, path: "/admin/mcp" }));
+			if (several) add();
+
+			const authorize = async (resource?: string) =>
+				browser(
+					`/oauth/authorize?${new URLSearchParams({
+						response_type: "code",
+						client_id: agent,
+						redirect_uri: callback,
+						code_challenge: await challenge(),
+						code_challenge_method: "S256",
+						...(resource !== undefined && { resource }),
+					})}`,
+				);
+
+			/** Signs in, allows the agent, and returns its code */
+			const approve = async (resource?: string) => {
+				await browser("/sign-in");
+				const consent = await authorize(resource);
+				expect(consent.status).toBe(303);
+				const html = await (
+					await browser(consent.headers.get("location")!)
+				).text();
+				const allowed = await allow(browser, html, await enroll(user));
+				return new URL(allowed.headers.get("location")!).searchParams.get(
+					"code",
+				)!;
+			};
+
+			const grant = (body: Record<string, string>, resource?: string) =>
+				app.fetch(`${origin}/oauth/token`, {
+					method: "POST",
+					body: new URLSearchParams({
+						client_id: agent,
+						...body,
+						...(resource !== undefined && { resource }),
+					}),
+					ip,
+				});
+			const exchange = (code: string, resource?: string) =>
+				grant(
+					{
+						grant_type: "authorization_code",
+						code,
+						redirect_uri: callback,
+						code_verifier: verifier,
+					},
+					resource,
+				);
+			const refresh = (refresh_token: string, resource?: string) =>
+				grant({ grant_type: "refresh_token", refresh_token }, resource);
+
+			/** @returns Status of an endpoint for a token, 401 for another's */
+			const status = async (url: string, access: string) =>
+				(
+					await app.fetch(url, {
+						method: "POST",
+						headers: {
+							authorization: `Bearer ${access}`,
+							"content-type": "application/json",
+						},
+						body: "{}",
+						ip,
+					})
+				).status;
+
+			return { add, authorize, browser, approve, exchange, refresh, status };
+		};
+
+		test.each([
+			["left out", undefined],
+			// OAuth 2.1: a parameter without a value is one left out
+			["empty", ""],
+			["named", mcp],
+		])("%s, it is the only endpoint", async (_, resource) => {
+			const { approve, exchange, refresh, status } = requests();
+
+			const exchanged = await exchange(await approve(resource), resource);
+			expect(exchanged.status).toBe(200);
+			const tokens = await exchanged.json();
+			// admitted, then refused for its body
+			expect(await status(mcp, tokens.access_token)).toBe(400);
+
+			const refreshed = await refresh(tokens.refresh_token, resource);
+			expect(refreshed.status).toBe(200);
+			const next = await refreshed.json();
+			expect(await status(mcp, next.access_token)).toBe(400);
+
+			const rows = await db.sql`SELECT * FROM ${db.auth_tokens}`.parse(
+				db.auth_tokens,
+			);
+			expect(rows.length).toBeGreaterThan(0);
+			expect(new Set(rows.map((row) => row.resource))).toEqual(new Set([mcp]));
+		});
+
+		test("left out, it is never read from the request's host", async () => {
+			const { app } = agents();
+			const res = await app.fetch(
+				`https://evil.example/oauth/authorize?${new URLSearchParams({
+					response_type: "code",
+					client_id: agent,
+					code_challenge: await challenge(),
+					code_challenge_method: "S256",
+				})}`,
+				{ ip },
+			);
+			expect(res.status).toBe(421);
+		});
+
+		test("another endpoint's or an invalid one is refused", async () => {
+			const { authorize, browser, approve, exchange, refresh } = requests();
+			await browser("/sign-in");
+
+			for (const wrong of [
+				admin,
+				`${mcp}/`,
+				"https://evil.example/mcp",
+				"mcp",
+			]) {
+				const res = await authorize(wrong);
+				expect(res.status).toBe(400);
+				expect(await res.text()).toContain("(invalid_target)");
+			}
+
+			for (const wrong of [admin, "mcp"]) {
+				// whether or not the authorization request named one
+				for (const named of [undefined, mcp]) {
+					const refused = await exchange(await approve(named), wrong);
+					expect(refused.status).toBe(400);
+					expect(await refused.json()).toEqual({ error: "invalid_target" });
+				}
+
+				const tokens = await (await exchange(await approve())).json();
+				const refused = await refresh(tokens.refresh_token, wrong);
+				expect(refused.status).toBe(400);
+				expect(await refused.json()).toEqual({ error: "invalid_target" });
+			}
+		});
+
+		test("with several endpoints, the agent names the one it asks for", async () => {
+			const { authorize, browser, approve, exchange, refresh, status } =
+				requests(true);
+			await browser("/sign-in");
+
+			for (const missing of [undefined, ""]) {
+				const res = await authorize(missing);
+				expect(res.status).toBe(400);
+				expect(await res.text()).toContain("(invalid_target)");
+			}
+
+			// the code and refresh token keep the one the user approved
+			const tokens = await (await exchange(await approve(admin))).json();
+			const next = await (await refresh(tokens.refresh_token)).json();
+			for (const { access_token } of [tokens, next]) {
+				expect(await status(admin, access_token)).toBe(400);
+				expect(await status(mcp, access_token)).toBe(401);
+			}
+
+			const refused = await refresh(next.refresh_token, mcp);
+			expect(await refused.json()).toEqual({ error: "invalid_target" });
+		});
+
+		test("an agent stays connected to its endpoint when another is added", async () => {
+			const { add, approve, exchange, refresh, status } = requests();
+			const tokens = await (await exchange(await approve())).json();
+
+			add();
+			const next = await (await refresh(tokens.refresh_token)).json();
+			expect(await status(mcp, next.access_token)).toBe(400);
+			expect(await status(admin, next.access_token)).toBe(401);
+		});
 	});
 
 	test("a token request that authenticates the client is refused, agents are public clients", async () => {

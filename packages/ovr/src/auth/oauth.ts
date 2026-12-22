@@ -573,8 +573,12 @@ export class OAuth {
 				)
 					return error("invalid_request", "PKCE with S256 is required.");
 
-				// tokens are bound to the resource the agent will use them with
-				const resource = query.get("resource");
+				// tokens are bound to the resource the agent will use them with. One
+				// that names none, or sends it empty, which OAuth 2.1 reads as the
+				// same, is asking for the only endpoint there is (RFC 8707)
+				const [only] = resources;
+				const resource =
+					query.get("resource") || (resources.size === 1 ? only : undefined);
 				if (!resource) return error("invalid_target", "Resource is required.");
 				let target: URL;
 				try {
@@ -681,7 +685,8 @@ export class OAuth {
 							)
 								return;
 						}
-						if (resource !== token.resource) {
+						// left out, it is the one the user approved
+						if (resource && resource !== token.resource) {
 							error = "invalid_target";
 							return;
 						}

@@ -523,7 +523,7 @@ If an agent publishes no document and asks for a client ID, host one yourself (f
 When `new URL(request.client.id).origin` is your own origin, show `request.returns` as the publisher on the consent page instead of your app's origin.
 
 - **Download limits & caching** — per-IP authorization is [rate limited](#rate-limiting); document fetches are capped at 10/min per IP per host, 300/min per host total, and 16 concurrent per instance (2 per IP). In-flight fetches are deduplicated, valid documents cache for 5 minutes (invalid for 1 minute), and transient failures (timeout, 5xx, 429) fall back to a document fetched within the last hour while 404/invalid responses evict immediately. Authorization errors render a 400 page rather than redirecting.
-- **Tokens & PKCE** — requests require `resource` matching a mounted MCP endpoint on this `auth`, S256 PKCE, and no `scope`. Codes last 1 minute (single-use), access tokens 1 hour, and rotating refresh tokens up to 30 days from approval. Reusing a code or refresh token revokes the entire token family. Tokens are resource-bound and stored as SHA-256 hashes.
+- **Tokens & PKCE** — requests require S256 PKCE, no `scope`, and a `resource` matching a mounted MCP endpoint on this `auth`. An agent may leave `resource` out when only one endpoint is mounted, and when it exchanges a code or refresh token, which keep the endpoint the user approved. Codes last 1 minute (single-use), access tokens 1 hour, and rotating refresh tokens up to 30 days from approval. Reusing a code or refresh token revokes the entire token family. Tokens are resource-bound and stored as SHA-256 hashes.
 
 ### Connected agents
 

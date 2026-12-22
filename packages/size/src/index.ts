@@ -1,9 +1,9 @@
-export const bytes = 165199;
-export const kb = 165.2;
+export const bytes = 165230;
+export const kb = 165.23;
 
 export const App = { bytes: 79302, kb: 79.3 } as const;
 
-export const Auth = { bytes: 123593, kb: 123.59 } as const;
+export const Auth = { bytes: 123623, kb: 123.62 } as const;
 
 export const Database = { bytes: 26942, kb: 26.94 } as const;
 
