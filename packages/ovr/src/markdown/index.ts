@@ -1287,7 +1287,7 @@ export class Writer {
 				case "img": {
 					const url = child.attrs.src && this.#link(child.attrs.src);
 					if (url)
-						out += `![${Writer.#escape(child.attrs.alt ?? "")}](${Writer.#destination(url)})`;
+						out += `![${Writer.#escape(Writer.#alt(child))}](${Writer.#destination(url)})`;
 					break;
 				}
 				case "svg":
@@ -1499,7 +1499,7 @@ export class Writer {
 		for (const child of node.children) {
 			if (typeof child === "string") text += child;
 			// an image is read as its alternative text, such as a label's
-			else if (child.tag === "img") text += ` ${child.attrs.alt ?? ""} `;
+			else if (child.tag === "img") text += ` ${Writer.#alt(child)} `;
 			else if (child.tag === "svg")
 				text +=
 					child.attrs.role === "img" ? ` ${Writer.#drawing(child)} ` : " ";
@@ -1507,6 +1507,15 @@ export class Writer {
 				text += " " + Writer.#plain(child, omitControls) + " ";
 		}
 		return Writer.#collapse(text).trim();
+	}
+
+	/**
+	 * @param img `<img>` element
+	 * @returns Its alternative text, or its title when it has none, as a
+	 * browser names it
+	 */
+	static #alt(img: Node) {
+		return img.attrs.alt ?? img.attrs.title ?? "";
 	}
 
 	/**
@@ -1531,7 +1540,7 @@ export class Writer {
 			typeof child === "string"
 				? child.trim()
 				: child.tag === "img"
-					? child.attrs.alt?.trim()
+					? Writer.#alt(child).trim()
 					: child.tag !== "svg" && Writer.#worded(child),
 		);
 	}

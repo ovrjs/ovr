@@ -867,6 +867,33 @@ describe("Markdown", () => {
 		).toBe("before\n\nUp\n\nafter\n");
 	});
 
+	test("an image without alternative text is named by its title", async () => {
+		const img = (props: Record<string, JSX.Element>) =>
+			h("img", { src: "/a.png", ...props });
+		expect(await md(h("p", null, img({ title: "A [cat]" })))).toBe(
+			"![A \\[cat\\]](/a.png)\n",
+		);
+		expect(await md(h("p", null, img({ title: "No", alt: "A cat" })))).toBe(
+			"![A cat](/a.png)\n",
+		);
+		// still decoration
+		expect(await md(h("p", null, img({ title: "No", alt: "" })))).toBe("");
+		expect(
+			await md(
+				h("a", { href: "/x", "aria-label": "No" }, img({ title: "Home" })),
+			),
+		).toBe("[![Home](/a.png)](/x)\n");
+		expect(
+			await md(
+				h(
+					"form",
+					{ action: "/x", method: "post" },
+					h("button", null, img({ title: "Delete" })),
+				),
+			),
+		).toBe("**Form:** `POST /x`\n\nSubmit: Delete\n");
+	});
+
 	test("an image marked as decoration is left out", async () => {
 		expect(await md(h("p", null, h("img", { src: "/a.png", alt: " " })))).toBe(
 			"![ ](/a.png)\n",
