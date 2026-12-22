@@ -553,7 +553,7 @@ export class Sql<Row = unknown> implements Database.Query<Row> {
 	}
 }
 
-/** Postgres errors and table relationships shared by database consumers. */
+/** Table relationships shared by database consumers. */
 export class Postgres {
 	/**
 	 * Migrations a library's tables bring, by table. Tables of one library share
