@@ -29,6 +29,7 @@ Submit: Create post
 - Links and images are absolute, so an agent can follow them.
 - Forms are described by where they submit and how to encode the body, their fields with types, rules such as `required`, choices, and current values, and errors from a failed submission. A form in a table's cell that is only a button, such as a delete in each row, is written in the cell as ``Delete: `POST https://example.com/posts/1/delete` ``. One with fields is written after the table. A form around a table, such as one with a checkbox in each row, keeps the table, with each control named in its cell as `` `ids=1` ``, followed by `(checked)` for a box that is ticked, and a select as the option chosen.
 - Scripts, styles, and elements with `hidden` or `aria-hidden="true"` are left out. `<noscript>` content is kept, since agents do not run scripts.
+- A link or a form's button without text, such as an icon, is written as its `aria-label`, its SVG's label or `<title>`, or its `title`. One with text is written as that text. An `<svg role="img">` is written as its label or `<title>`, and any other SVG is left out, as is an image with `alt=""`.
 - Raw markup from [`Render.raw`](/render#raw) is written as it is, since Markdown can contain HTML, or as the `markdown` it is given with.
 
 To render Markdown yourself, such as part of a page, use [`new Render({ markdown })`](/render#markdown-output).

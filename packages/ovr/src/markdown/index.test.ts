@@ -710,6 +710,175 @@ describe("Markdown", () => {
 		).toBe("Icon after\n");
 	});
 
+	const path = () => h("path", { d: "M0" });
+	const icon = (props?: Record<string, JSX.Element>, title?: string) =>
+		h("svg", props, title ? h("title", null, title) : null, path());
+
+	test.each<[string, JSX.Element, string]>([
+		[
+			"its label",
+			h("a", { href: "/x", "aria-label": "Set *up*" }, icon()),
+			"[Set \\*up\\*](/x)",
+		],
+		[
+			"its drawing's title",
+			h("a", { href: "/x", title: "No" }, icon({}, "Settings")),
+			"[Settings](/x)",
+		],
+		[
+			"its drawing's label",
+			h("a", { href: "/x" }, icon({ "aria-label": "Settings" })),
+			"[Settings](/x)",
+		],
+		[
+			"its title",
+			h("a", { href: "/x", title: "Settings" }, icon()),
+			"[Settings](/x)",
+		],
+		[
+			"its label before its drawing's",
+			h(
+				"a",
+				{ href: "/x", "aria-label": "Settings" },
+				icon({ role: "img" }, "Gear"),
+			),
+			"[Settings](/x)",
+		],
+		[
+			"its label in place of an image without one",
+			h("a", { href: "/x", "aria-label": "Home" }, h("img", { src: "/a.png" })),
+			"[Home](/x)",
+		],
+		[
+			"an image's text before its label",
+			h(
+				"a",
+				{ href: "/x", "aria-label": "No" },
+				h("img", { src: "/a.png", alt: "Home" }),
+			),
+			"[![Home](/a.png)](/x)",
+		],
+		[
+			"its text before its label",
+			h("a", { href: "/x", "aria-label": "No" }, icon({}, "No"), "Read"),
+			"[Read](/x)",
+		],
+		["its address without any", h("a", { href: "/x" }, icon()), "</x>"],
+		[
+			"nothing from a hidden drawing",
+			h("a", { href: "/x" }, icon({ "aria-hidden": "true" }, "No")),
+			"</x>",
+		],
+	])("a link is named by %s", async (_, link, expected) => {
+		expect(await md(h("p", null, link))).toBe(expected + "\n");
+	});
+
+	test("a form's button without text is named by its label", async () => {
+		const submit = (...children: JSX.Element[]) =>
+			md(h("form", { action: "/x", method: "post" }, ...children));
+		const named = (name: string) =>
+			`**Form:** \`POST /x\`\n\nSubmit: ${name}\n`;
+
+		expect(
+			await submit(h("button", { "aria-label": "Delete\n# it" }, icon())),
+		).toBe(named("Delete # it"));
+		expect(await submit(h("button", null, icon({}, "Delete")))).toBe(
+			named("Delete"),
+		);
+		expect(await submit(h("button", { title: "Delete" }, icon()))).toBe(
+			named("Delete"),
+		);
+		expect(await submit(h("button", { "aria-label": "No" }, "Delete"))).toBe(
+			named("Delete"),
+		);
+		expect(await submit(h("button", null, icon()))).toBe(named("Submit"));
+		expect(
+			await submit(h("input", { type: "image", src: "/a.png", alt: "Search" })),
+		).toBe(named("Search"));
+		expect(
+			await submit(h("input", { type: "submit", "aria-label": "Go" })),
+		).toBe(named("Go"));
+		// a drawing among the fields is not one of them
+		expect(await submit(icon({}, "No"), h("button", null, "Save"))).toBe(
+			named("Save"),
+		);
+		// a button in a row's cell
+		expect(
+			await submit(
+				h(
+					"table",
+					null,
+					h(
+						"tr",
+						null,
+						h(
+							"td",
+							null,
+							h(
+								"button",
+								{ name: "id", value: "1", "aria-label": "Delete" },
+								icon(),
+							),
+						),
+					),
+				),
+			),
+		).toContain("| Delete `id=1` |");
+	});
+
+	test("a drawing that is an image is written as its label", async () => {
+		const chart = () => icon({ role: "img", "aria-label": "Up 5%" });
+		expect(await md(h("p", null, "Sales", chart()))).toBe("Sales Up 5%\n");
+		expect(await md(icon({ role: "img" }, "Up <5%"))).toBe("Up \\<5%\n");
+		expect(await md(h("h2", null, chart(), "Sales"))).toBe("## Up 5% Sales\n");
+		// nothing else it holds is, nor its title without the role
+		expect(await md(h("p", null, "a ", icon({}, "Star"), "b"))).toBe("a b\n");
+		expect(
+			await md(
+				h(
+					"p",
+					null,
+					"a",
+					h(
+						"svg",
+						{ role: "img" },
+						h("text", null, "no"),
+						h("g", null, h("title", null, "no")),
+					),
+					"b",
+				),
+			),
+		).toBe("ab\n");
+		expect(await md(h("pre", null, "a", chart(), "b"))).toBe("```\nab\n```\n");
+	});
+
+	test("a main element in a drawing's title does not replace the page", async () => {
+		const title = h("title", null, "Up", h("main", null, "no"));
+		expect(
+			await md(
+				h(
+					"div",
+					null,
+					h("p", null, "before"),
+					h("svg", { role: "img" }, title),
+					h("p", null, "after"),
+				),
+			),
+		).toBe("before\n\nUp\n\nafter\n");
+	});
+
+	test("an image marked as decoration is left out", async () => {
+		expect(await md(h("p", null, h("img", { src: "/a.png", alt: " " })))).toBe(
+			"![ ](/a.png)\n",
+		);
+		expect(
+			await md(h("p", null, "a ", h("img", { src: "/a.png", alt: "" }), "b")),
+		).toBe("a b\n");
+		expect(await md(h("p", null, h("img", { src: "/a.png" })))).toBe(
+			"![](/a.png)\n",
+		);
+	});
+
 	test("finds main inside any wrapper, such as a custom element", async () => {
 		expect(
 			await md(

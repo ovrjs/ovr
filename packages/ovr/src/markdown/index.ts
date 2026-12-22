@@ -101,7 +101,6 @@ export class Writer {
 		"script",
 		"style",
 		"template",
-		"svg",
 		"canvas",
 		"iframe",
 		"object",
@@ -278,6 +277,7 @@ export class Writer {
 	#text(text: string) {
 		if (!text || this.#skipping) return;
 		const parent = this.#stack.at(-1) ?? this.#pending;
+		if (parent.tag === "svg") return;
 		const last = parent.children.length - 1;
 		if (typeof parent.children[last] === "string")
 			parent.children[last] += text;
@@ -295,6 +295,7 @@ export class Writer {
 		if (!html || this.#skipping) return;
 		const node = Writer.#node("!", source ? { source: "" } : {}, html);
 		const parent = this.#stack.at(-1);
+		if (parent?.tag === "svg") return;
 		if (parent) parent.children.push(node);
 		else if (Writer.#isBlock(node)) {
 			// its own block at the top level
@@ -316,7 +317,13 @@ export class Writer {
 		if (
 			Writer.#skip.has(tag) ||
 			"hidden" in attrs ||
-			attrs["aria-hidden"] === "true"
+			attrs["aria-hidden"] === "true" ||
+			// an image marked as decoration, not one that leaves `alt` out
+			(tag === "img" && attrs.alt === "") ||
+			// only the title of a drawing is read, and only its text
+			(this.#stack.at(-1)?.tag === "svg"
+				? tag !== "title"
+				: this.#stack.at(-2)?.tag === "svg")
 		) {
 			this.#skipping = 1;
 			return;
@@ -377,6 +384,12 @@ export class Writer {
 
 		const closed = this.#stack.splice(index);
 		const node = closed[0]!;
+
+		if (node.tag === "svg" && !Writer.#drawing(node)) {
+			// decoration, such as an icon beside its text
+			(this.#stack.at(-1) ?? this.#pending).children.pop();
+			return;
+		}
 
 		if (!index && (Writer.#blockTags.has(node.tag) || Writer.#holds(node))) {
 			// a complete top level block
@@ -772,7 +785,15 @@ export class Writer {
 					: control.tag;
 
 			if (type === "submit" || type === "image") {
-				button(Writer.#collapse(attrs.value ?? "Submit"), attrs);
+				button(
+					Writer.#collapse(
+						(type === "image" && attrs.alt?.trim()) ||
+							attrs.value ||
+							Writer.#label(control) ||
+							"Submit",
+					),
+					attrs,
+				);
 				return;
 			}
 			// a tool's form shows its hidden values, such as an ID, which the
@@ -853,7 +874,10 @@ export class Writer {
 						break;
 					case "button":
 						if ((child.attrs.type ?? "submit") === "submit")
-							button(Writer.#plain(child) || "Submit", child.attrs);
+							button(
+								Writer.#label(child) || Writer.#plain(child) || "Submit",
+								child.attrs,
+							);
 						break;
 					case "label":
 						// controls inside use the label
@@ -899,6 +923,7 @@ export class Writer {
 						if (!quiet) block(child.children[0] as string);
 						break;
 					case "a":
+					case "svg":
 					case "p":
 					case "span":
 					case "small":
@@ -921,7 +946,9 @@ export class Writer {
 							break;
 						}
 						const text = this.#paragraph(
-							child.tag === "a" ? [child] : child.children,
+							child.tag === "a" || child.tag === "svg"
+								? [child]
+								: child.children,
 						);
 						if (text) {
 							const last = fields.at(-1);
@@ -1242,7 +1269,8 @@ export class Writer {
 					out += Writer.#code(Writer.#collapse(Writer.#content(child)));
 					break;
 				case "a": {
-					const text = inner().trim();
+					const label = Writer.#label(child);
+					const text = label ? Writer.#escape(label) : inner().trim();
 					const href = child.attrs.href;
 					const url = href?.startsWith("#") ? href : href && this.#link(href);
 					if (!url) {
@@ -1262,6 +1290,10 @@ export class Writer {
 						out += `![${Writer.#escape(child.attrs.alt ?? "")}](${Writer.#destination(url)})`;
 					break;
 				}
+				case "svg":
+					if (child.attrs.role === "img")
+						out += ` ${Writer.#escape(Writer.#drawing(child))} `;
+					break;
 				case "input":
 				case "select":
 				case "textarea":
@@ -1269,7 +1301,10 @@ export class Writer {
 					// controls outside of a form do nothing without a script
 					if (!this.#controls) break;
 					const { name, value, type } = child.attrs;
-					if (child.tag === "button") out += inner();
+					if (child.tag === "button") {
+						const label = Writer.#label(child);
+						out += label ? Writer.#escape(label) : inner();
+					}
 					if (!name) break;
 					// a list's row, whose items its tool's form lists
 					if (this.#arrays && Writer.#cell(name, this.#arrays)) break;
@@ -1399,6 +1434,7 @@ export class Writer {
 	static #holds(node: Node): boolean {
 		return (
 			node.tag !== "a" &&
+			node.tag !== "svg" &&
 			node.children.some(
 				(child) =>
 					typeof child !== "string" &&
@@ -1464,10 +1500,60 @@ export class Writer {
 			if (typeof child === "string") text += child;
 			// an image is read as its alternative text, such as a label's
 			else if (child.tag === "img") text += ` ${child.attrs.alt ?? ""} `;
+			else if (child.tag === "svg")
+				text +=
+					child.attrs.role === "img" ? ` ${Writer.#drawing(child)} ` : " ";
 			else if (!omitControls || !["select", "textarea"].includes(child.tag))
 				text += " " + Writer.#plain(child, omitControls) + " ";
 		}
 		return Writer.#collapse(text).trim();
+	}
+
+	/**
+	 * @param svg `<svg>` element
+	 * @returns What the drawing shows, from its label or its title, empty for
+	 * decoration
+	 */
+	static #drawing(svg: Node) {
+		return (
+			Writer.#collapse(svg.attrs["aria-label"] ?? "").trim() ||
+			Writer.#plain(svg)
+		);
+	}
+
+	/**
+	 * @param node Element
+	 * @returns If it holds text, or an image with alternative text. A
+	 * drawing's title is neither, since the element's own label comes first
+	 */
+	static #worded(node: Node): boolean {
+		return node.children.some((child) =>
+			typeof child === "string"
+				? child.trim()
+				: child.tag === "img"
+					? child.attrs.alt?.trim()
+					: child.tag !== "svg" && Writer.#worded(child),
+		);
+	}
+
+	/**
+	 * @param node Link or button
+	 * @returns The label of one without text, such as an icon: its own, its
+	 * drawing's, or its title. Empty for one with text, which is what a
+	 * person sees
+	 */
+	static #label(node: Node) {
+		if (Writer.#worded(node)) return "";
+
+		const own = Writer.#collapse(node.attrs["aria-label"] ?? "").trim();
+		if (own) return own;
+
+		for (const svg of Writer.#find(node, "svg")) {
+			const title = Writer.#drawing(svg);
+			if (title) return title;
+		}
+
+		return Writer.#collapse(node.attrs.title ?? "").trim();
 	}
 
 	/**
@@ -1481,7 +1567,9 @@ export class Writer {
 					? child
 					: child.tag === "br"
 						? "\n"
-						: Writer.#content(child),
+						: child.tag === "svg"
+							? ""
+							: Writer.#content(child),
 			)
 			.join("");
 	}
