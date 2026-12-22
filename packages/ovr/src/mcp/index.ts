@@ -769,7 +769,7 @@ export class Mcp<P extends string = string> {
 					readOnlyHint: read,
 					destructiveHint: tool.destructive,
 					idempotentHint: tool.idempotent,
-					openWorldHint: false,
+					openWorldHint: tool.openWorld,
 				},
 			};
 			this.#defined.set(route, definition);

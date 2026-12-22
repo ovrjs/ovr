@@ -236,6 +236,14 @@ Route.post("/posts").describe("Create a post", { destructive: false });
 
 A route that edits a record overwrites what was there, so leave it as it is. If calling it again with the same arguments changes nothing more, add `idempotent: true`, and a client can retry it after a failure.
 
+A route that reaches the public, or systems your app does not control, says so with `openWorld: true`: one that publishes a page anyone can read, sends an email, or searches the web. A GET route takes this option too, and no other.
+
+```ts
+Route.post("/posts/:id/publish").describe("Publish a post", {
+	openWorld: true,
+});
+```
+
 `route.tool.name()` is a route's tool name, to use anywhere, as `route.url()` is its address. To name a route in a description before that route is written, give `describe` a function. It is called once every route exists, so two routes can name each other:
 
 ```ts

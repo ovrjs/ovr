@@ -1249,6 +1249,44 @@ describe("Mcp", () => {
 		);
 	});
 
+	test("a route says when it reaches the public or other systems", async () => {
+		const publish = Route.post("/posts/:id/publish")
+			.describe("Publish a post", { openWorld: true, idempotent: true })
+			.use(() => {});
+		// a read can too, such as one that searches the web
+		const search = Route.get("/web")
+			.describe("Search the web", { openWorld: true })
+			.use(() => "results");
+		const list = Route.get("/posts")
+			.describe("List posts")
+			.use(() => "posts");
+
+		// a read is never destructive, and always idempotent
+		// @ts-expect-error so it takes neither
+		void (() => Route.get("/").describe("Home", { destructive: false }));
+		// @ts-expect-error
+		void (() => Route.get("/").describe("Home", { idempotent: true }));
+
+		expect(publish.tool.openWorld).toBe(true);
+		expect(search.tool).toMatchObject({ read: true, openWorld: true });
+		expect(list.tool.openWorld).toBe(false);
+
+		const app = new App().use(new Mcp({ name: "test" }), publish, search, list);
+		const res = await app.fetch(
+			"http://localhost/mcp",
+			request("tools/list", {}, {}),
+		);
+		const { tools } = (await res.json()).result;
+
+		expect(
+			tools.map((tool: any) => [tool.name, tool.annotations.openWorldHint]),
+		).toEqual([
+			["post_posts_id_publish", true],
+			["get_web", true],
+			["get_posts", false],
+		]);
+	});
+
 	test("routes become tools", async () => {
 		const { rpc } = setup();
 		const { body } = await rpc("tools/list");

@@ -441,6 +441,14 @@ type Options = {
 	readonly text?: boolean;
 
 	/**
+	 * Steps are groups of chunks: all that renders without waiting, up to about
+	 * `Renderer.most`, for a render that reads chunks and not when each is
+	 * ready. A chunk is passed on by each list it is within, so one at a time
+	 * costs far more in deep markup.
+	 */
+	readonly groups?: boolean;
+
+	/**
 	 * Renders that are done, for the next children to use, so a list in each
 	 * item of a list does not make its own. Never more than are in use at once.
 	 */
@@ -458,6 +466,9 @@ export class Renderer {
 	 * renders about as far ahead as its buffer
 	 */
 	static readonly limit = 2048;
+
+	/** Number of chunks a step stops at, when its steps are groups */
+	static readonly most = 64;
 
 	/** Output rendered before the element is its parent's current child */
 	queue: Output[] | undefined;
@@ -545,17 +556,17 @@ export class Renderer {
 
 	/**
 	 * @param wait What to wait for
-	 * @param text Text to return first
+	 * @param output Output to return first, if there is any
 	 * @returns The step
 	 */
-	#hold(wait: Promise<unknown>, text: string): Step {
+	#hold(wait: Promise<unknown>, output: Output | undefined): Step {
 		this.#wait = wait;
-		if (!text) return wait;
+		if (!output) return wait;
 
 		this.#held = true;
 		// handled when it is awaited, after the text is read
 		wait.catch(() => {});
-		return text;
+		return output;
 	}
 
 	/**
@@ -567,13 +578,17 @@ export class Renderer {
 
 		this.#wait = undefined;
 
-		const { raw, context, text: writes } = this.#options;
+		const { raw, context, text: writes, groups } = this.#options;
 
 		/** What this step has written, always empty when steps are chunks */
 		let text = "";
 
+		/** Chunks of this step, when it is a group */
+		let chunks: Chunk[] | undefined;
+
 		for (;;) {
 			if (text.length >= Renderer.limit) return text;
+			if (chunks && chunks.length >= Renderer.most) return new Group(chunks);
 
 			if (this.#next) {
 				let element = this.#element;
@@ -587,7 +602,10 @@ export class Renderer {
 					// instead of creating a separate component to use them
 					if (typeof element === "function") element = element();
 					if (typeof element === "object" && element instanceof Promise)
-						return this.#hold(this.#resolve(element), text);
+						return this.#hold(
+							this.#resolve(element),
+							chunks ? new Group(chunks) : text,
+						);
 				}
 
 				// resolve based on type
@@ -627,11 +645,15 @@ export class Renderer {
 							this.next(children);
 						}
 
-						if (!writes)
+						if (!writes) {
 							// its markup is only built if it is written
-							return leaf
+							const chunk = leaf
 								? new Leaf(tag, props, children)
 								: new Tag(tag, props, closed);
+							if (!groups) return chunk;
+							(chunks ??= []).push(chunk);
+							continue;
+						}
 
 						text += Tag.start(tags, props);
 						if (leaf)
@@ -644,8 +666,9 @@ export class Renderer {
 
 					if (element instanceof Chunk) {
 						// already escaped or raw
-						if (!writes) return element;
-						text += element.toString();
+						if (groups) (chunks ??= []).push(element);
+						else if (!writes) return element;
+						else text += element.toString();
 						continue;
 					}
 
@@ -694,8 +717,9 @@ export class Renderer {
 				}
 
 				// primitive or other object
-				if (!writes) return new Chunk(element, raw);
-				text += raw ? String(element) : Markup.escape(String(element));
+				if (groups) (chunks ??= []).push(new Chunk(element, raw));
+				else if (!writes) return new Chunk(element, raw);
+				else text += raw ? String(element) : Markup.escape(String(element));
 				continue;
 			}
 
@@ -703,25 +727,34 @@ export class Renderer {
 
 			// checked before it is read: an index of -1 is not one of an array's
 			// elements, so V8 looks it up by name, which was a tenth of a render
-			if (!stack?.length) return text || undefined;
+			if (!stack?.length) return chunks ? new Group(chunks) : text || undefined;
 
 			const top = stack[stack.length - 1]!;
 
 			if (top instanceof Tags) {
 				stack.pop();
-				if (!writes) return top.close;
-				text += top.closed;
+				if (groups) (chunks ??= []).push(top.close);
+				else if (!writes) return top.close;
+				else text += top.closed;
 			} else if (top instanceof Parallel) {
 				// stays on the stack to be closed if it throws
 				const result = top.step();
 
 				if (!result) stack.pop();
 				else if (typeof result === "string") text += result;
-				else if (result instanceof Chunk) return result;
-				else return this.#hold(result, text);
+				else if (result instanceof Chunk) {
+					if (!groups) return result;
+					// a group is made by a step and read once, so its chunks are
+					// added to in place of a copy at each level
+					if (!(result instanceof Group)) (chunks ??= []).push(result);
+					else if (chunks)
+						for (const chunk of result.chunks) chunks.push(chunk);
+					else chunks = result.chunks;
+				} else return this.#hold(result, chunks ? new Group(chunks) : text);
 			} else {
 				// a generator is read no faster than what it yields is
 				if (text) return text;
+				if (chunks) return new Group(chunks);
 
 				// an iterator is off the stack while it is read, so one that
 				// throws is not closed as well
@@ -776,6 +809,16 @@ class Parallel {
 	 * piece at a time instead of held twice, as its text and as its bytes
 	 */
 	static readonly #piece = 65536;
+
+	/**
+	 * Most lists within lists stepped in one call. Each is a few calls deep, so
+	 * a component that nests itself without end, such as replies to replies,
+	 * would otherwise overflow the stack.
+	 */
+	static readonly #most = 100;
+
+	/** How many lists, of any render, the current call is within */
+	static #depth = 0;
 
 	/**
 	 * All of the children, when they rendered without waiting to text short
@@ -929,9 +972,15 @@ class Parallel {
 
 				if (queue.length === 1) return queue[0];
 				// chunks are queued, never changed, the same chunk may be rendered again
-				return typeof queue[0] === "string"
-					? queue.join("")
-					: new Group(queue as Chunk[]);
+				if (typeof queue[0] === "string") return queue.join("");
+				return new Group(
+					queue[0] instanceof Group
+						? // one group, so they are not a level deeper at each list
+							(queue as Chunk[]).flatMap((chunk) =>
+								chunk instanceof Group ? chunk.chunks : chunk,
+							)
+						: (queue as Chunk[]),
+				);
 			}
 
 			if (child.done) children[this.#current++] = undefined;
@@ -953,8 +1002,14 @@ class Parallel {
 		this.#wake();
 
 		const closing: Promise<void>[] = [];
+		const deep = Parallel.#depth >= Parallel.#most;
+		Parallel.#depth++;
 		for (const child of this.#children ?? [])
-			if (child instanceof Renderer) closing.push(child.close());
+			if (child instanceof Renderer)
+				closing.push(
+					deep ? Promise.resolve().then(() => child.close()) : child.close(),
+				);
+		Parallel.#depth--;
 
 		return Promise.allSettled(closing);
 	}
@@ -966,9 +1021,16 @@ class Parallel {
 	 * @returns The output, if it rendered any
 	 */
 	#advance(child: Renderer): Output | undefined {
+		if (Parallel.#depth >= Parallel.#most) {
+			// goes on in a call of its own, once this one has returned
+			this.#resume(child, Promise.resolve());
+			return;
+		}
+
 		let wait: Promise<unknown> | undefined;
 		let output: Output | undefined;
 
+		Parallel.#depth++;
 		try {
 			const result = child.step();
 
@@ -981,6 +1043,8 @@ class Parallel {
 		} catch (error) {
 			this.#fail(error);
 			return;
+		} finally {
+			Parallel.#depth--;
 		}
 
 		if (wait) this.#resume(child, wait);

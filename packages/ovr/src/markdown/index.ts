@@ -199,6 +199,13 @@ export class Writer {
 	/** Depth inside a skipped element */
 	#skipping = 0;
 
+	/**
+	 * Most elements within each other in a block. Deeper ones are written one
+	 * after another at this depth, as browsers do past 512, since writing each
+	 * level is a few calls deep and would overflow the stack.
+	 */
+	static readonly #most = 128;
+
 	/** A form was opened since a top level table's last row */
 	#formed = false;
 
@@ -370,6 +377,8 @@ export class Writer {
 			attrs["aria-hidden"] === "true" ||
 			// an image marked as decoration, not one that leaves `alt` out
 			(tag === "img" && attrs.alt === "") ||
+			// too deep to hold its fields, and a tool without them would mislead
+			(tag === "form" && this.#stack.length >= Writer.#most) ||
 			// only the title of a drawing is read, and only its text
 			(this.#stack.at(-1)?.tag === "svg"
 				? tag !== "title"
@@ -403,8 +412,14 @@ export class Writer {
 		if (tag === "form") this.#formed = true;
 
 		const node: Node = { tag, attrs, children: Writer.#empty };
-		Writer.#append(this.#stack.at(-1) ?? this.#pending, node);
+		Writer.#append(this.#parent, node);
 		this.#stack.push(node);
+	}
+
+	/** Node the next element is added to: the one open, or the deepest allowed */
+	get #parent() {
+		const { length } = this.#stack;
+		return this.#stack[Math.min(length, Writer.#most) - 1] ?? this.#pending;
 	}
 
 	/** @param tag Name of the element that ends */
@@ -439,7 +454,9 @@ export class Writer {
 
 		if (node.tag === "svg" && !Writer.#drawing(node)) {
 			// decoration, such as an icon beside its text
-			(this.#stack.at(-1) ?? this.#pending).children.pop();
+			const { children } = this.#parent;
+			// the last, unless it was too deep to hold its own children
+			children.splice(children.lastIndexOf(node), 1);
 			return;
 		}
 
@@ -1806,7 +1823,10 @@ export class Blocks {
 	 * @param options Markdown options
 	 */
 	constructor(element: JSX.Element, options?: Options) {
-		this.#render = new Renderer({ context: options?.context }, element);
+		this.#render = new Renderer(
+			{ context: options?.context, groups: true },
+			element,
+		);
 		this.#writer = new Writer(options);
 	}
 
@@ -1821,7 +1841,7 @@ export class Blocks {
 		) {
 			if (result instanceof Promise) return result;
 
-			// its steps are chunks, since it does not ask for text
+			// its steps are groups of chunks, never text
 			this.#writer.chunk(result as Chunk);
 			const text = this.#writer.read();
 			if (text) return text;

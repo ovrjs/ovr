@@ -180,6 +180,8 @@ export namespace Route {
 		readonly destructive: boolean;
 		/** Called again with the same arguments, leaves the same result, so a client can retry it; always a tool that reads */
 		readonly idempotent: boolean;
+		/** Reaches the public, or systems the app does not control */
+		readonly openWorld: boolean;
 	};
 
 	/**
@@ -339,18 +341,18 @@ export namespace Route {
 	export type Description = () => string;
 
 	/**
-	 * The options `describe` takes after the description: none for a GET
-	 * route, since a route that reads is never destructive.
+	 * The options `describe` takes after the description: only `openWorld` for a
+	 * GET route, since a route that reads is never destructive.
 	 *
 	 * @template K Route kind
 	 */
 	export type Described<K extends Route.Kind> = 0 extends 1 & K
 		? [options?: Route.Describe]
 		: K extends "get"
-			? []
+			? [options?: Pick<Route.Describe, "openWorld">]
 			: [options?: Route.Describe];
 
-	/** Options of `describe`, for a route that writes */
+	/** Options of `describe`, a route that reads takes only `openWorld` */
 	export type Describe = {
 		/**
 		 * `false` for a route that only adds, such as a new record, and never
@@ -364,6 +366,13 @@ export namespace Route {
 		 * agent's client can retry it after a failure
 		 */
 		readonly idempotent?: boolean;
+
+		/**
+		 * `true` for a route that reaches the public, or systems the app does not
+		 * control, such as one that publishes a page anyone can read, sends an
+		 * email, or searches the web. Left out, it stays within the app's own data
+		 */
+		readonly openWorld?: boolean;
 	};
 
 	/** Components a route has: GET routes add an `<Anchor>` */
@@ -634,6 +643,9 @@ export class Route<
 	/** Whether calling the route again with the same arguments changes nothing more */
 	#idempotent = false;
 
+	/** Whether the route reaches the public, or systems the app does not control */
+	#openWorld = false;
+
 	/** Schemas that check and convert pattern parameters */
 	#paramSchemas?: Readonly<Record<string, ValueSchema<unknown>>>;
 
@@ -779,6 +791,7 @@ export class Route<
 			read,
 			destructive: !read && this.#destructive,
 			idempotent: read || this.#idempotent,
+			openWorld: this.#openWorld,
 		};
 	}
 
@@ -800,7 +813,8 @@ export class Route<
 	 * @param description What the route does, written for an agent, not blank
 	 * @param options `destructive: false` for a route that only adds, such as
 	 *   a new record, and never changes or deletes what is there, so an
-	 *   agent's client need not confirm it as it does other writes
+	 *   agent's client need not confirm it as it does other writes, and
+	 *   `openWorld: true` for one that reaches the public or other systems
 	 * @returns The route
 	 */
 	describe(
@@ -826,6 +840,7 @@ export class Route<
 		this.#description = description as string | Route.Description;
 		this.#destructive = options?.destructive ?? true;
 		this.#idempotent = options?.idempotent ?? false;
+		this.#openWorld = options?.openWorld ?? false;
 		return this;
 	}
 

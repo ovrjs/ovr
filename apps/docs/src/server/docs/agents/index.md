@@ -145,13 +145,13 @@ A tool's name is generated from the method and pattern, for example `post_posts_
 
 A name is public: clients save it and directories list it. Moving a route renames its tool, so treat the pattern of a described route as you would a published URL.
 
-`route.tool` exposes a [described route's](/route#describe) metadata (`name()`, `title`, `description`, read-only, and destructive flags).
+`route.tool` exposes a [described route's](/route#describe) metadata (`name()`, `title`, `description`, and read-only, destructive, idempotent, and open world flags).
 
 #### Titles and hints
 
 A tool's `title`, which a client shows people, is the description's first sentence, so start with a short line such as "Delete a post" and put detail in a second sentence.
 
-A tool that only reads is marked `readOnlyHint`, and one that writes `destructiveHint` unless [described](/route#describe) with `destructive: false` or `idempotent: true`. A tool that reads is always idempotent.
+A tool that only reads is marked `readOnlyHint`, and one that writes `destructiveHint` unless [described](/route#describe) with `destructive: false` or `idempotent: true`. A tool that reads is always idempotent. `openWorldHint` is `true` for a route described with `openWorld: true`.
 
 #### Arguments
 
@@ -308,7 +308,7 @@ With `auth`, the request also needs a token, which only a signed-in user's appro
 
 Directories that list MCP servers, such as Claude's and ChatGPT's, check each tool. ovr gives every tool what they ask for: a `title`, `readOnlyHint`, `destructiveHint`, `openWorldHint`, and a `type` on every argument.
 
-- Read each title as a person browsing the directory would, and mark the routes that only add with `destructive: false`.
+- Read each title as a person browsing the directory would, and mark the routes that only add with `destructive: false`, and those that publish or reach other systems with `openWorld: true`.
 - A directory keeps its own copy of the tool list, so after you rename a tool by moving its route, update the listing.
 
 ### Protocol

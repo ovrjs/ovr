@@ -813,3 +813,133 @@ describe("text and chunks", () => {
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	});
 });
+
+describe("markup nested without end", () => {
+	/** A reply to a reply, `depth` deep, each in a list with text on both sides */
+	const Reply = ({ depth }: { depth: number }): JSX.Element =>
+		jsx("li", {
+			children: [
+				jsx("p", { children: `r${depth}` }),
+				depth > 1 &&
+					jsx("ul", { children: [jsx(Reply, { depth: depth - 1 })] }),
+				"end",
+			],
+		});
+
+	/** The same markup, without rendering it */
+	const markup = (depth: number) => {
+		let text = "";
+		for (let i = depth; i; i--)
+			text += `<li><p>r${i}</p>${i > 1 ? "<ul>" : ""}`;
+		return text + "end</li>" + "</ul>end</li>".repeat(depth - 1);
+	};
+
+	const depth = 3000;
+
+	test("renders all of it", async () => {
+		const page = () => new Render({ markup: jsx(Reply, { depth }) });
+
+		expect(await page().string()).toBe(markup(depth));
+		expect(await new Response(page().stream()).text()).toBe(markup(depth));
+
+		let text = "";
+		for await (const chunk of new Render({
+			markup: jsx(Reply, { depth: 300 }),
+		}))
+			text += chunk;
+		expect(text).toBe(markup(300));
+	});
+
+	test("one that waits at each level", async () => {
+		const Wait = async ({ depth }: { depth: number }): Promise<JSX.Element> => [
+			`${depth} `,
+			depth > 1 && jsx(Wait, { depth: depth - 1 }),
+		];
+
+		expect(await new Render({ markup: jsx(Wait, { depth }) }).string()).toBe(
+			Array.from({ length: depth }, (_, i) => `${depth - i} `).join(""),
+		);
+	});
+
+	test("an error at the end of it is thrown", async () => {
+		let element: JSX.Element = jsx(() => {
+			throw new Error("deep");
+		}, {});
+		for (let i = depth; i--;) element = [element, "x"];
+
+		await expect(new Render({ markup: element }).string()).rejects.toThrow(
+			"deep",
+		);
+		// and the next render is as it was
+		expect(
+			await new Render({ markup: jsx(Reply, { depth: 2 }) }).string(),
+		).toBe(markup(2));
+	});
+
+	test("a generator within it is closed when the reader leaves", async () => {
+		const closed = vi.fn();
+		function* endless() {
+			try {
+				for (;;) yield "x".repeat(4096);
+			} finally {
+				closed();
+			}
+		}
+		let element: JSX.Element = [endless(), "x"];
+		for (let i = depth; i--;) element = [element, "x"];
+
+		const reader = new Render({ markup: element }).stream().getReader();
+		await reader.read();
+		await reader.cancel();
+
+		expect(closed).toHaveBeenCalledOnce();
+	});
+
+	test("Markdown keeps its text and links, past where it stops nesting", async () => {
+		const Thread = ({ depth }: { depth: number }): JSX.Element =>
+			jsx("li", {
+				children: [
+					jsx("a", { href: `/r/${depth}`, children: `r${depth}` }),
+					depth > 1 &&
+						jsx("ul", { children: [jsx(Thread, { depth: depth - 1 })] }),
+				],
+			});
+		const text = await new Render({
+			markdown: [
+				jsx("ul", { children: jsx(Thread, { depth }) }),
+				jsx("p", { children: "After" }),
+			],
+		}).string();
+
+		expect(text.startsWith("- [r3000](/r/3000)\n  - [r2999](/r/2999)\n")).toBe(
+			true,
+		);
+		expect(text.match(/\[r\d+\]\(\/r\/\d+\)/g)).toHaveLength(depth);
+		expect(text.endsWith("\n\nAfter\n")).toBe(true);
+	});
+
+	test("Markdown leaves out a form too deep to hold its fields", async () => {
+		const form = () =>
+			jsx("form", {
+				method: "post",
+				action: "/reply",
+				children: [
+					jsx("input", { name: "body" }),
+					jsx("button", { children: "Reply" }),
+				],
+			});
+		const page = (levels: number) => {
+			let element: JSX.Element = form();
+			for (let i = levels; i--;)
+				element = jsx("blockquote", { children: element });
+			return new Render({
+				markdown: [element, jsx("p", { children: "After" })],
+			}).string();
+		};
+
+		expect(await page(20)).toContain("`body`");
+		const deep = await page(500);
+		expect(deep).not.toContain("Reply");
+		expect(deep).toContain("After");
+	});
+});
