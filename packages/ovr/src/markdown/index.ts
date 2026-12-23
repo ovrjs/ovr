@@ -102,6 +102,209 @@ export type Options = {
 		| undefined;
 };
 
+/** Writes text as Markdown that reads as the same text */
+class Syntax {
+	/**
+	 * Marks where a line of Markdown source starts in a paragraph, which is
+	 * written as it is: a character that text does not hold, as no HTML
+	 * parser keeps it
+	 */
+	static readonly source = "\u0000";
+
+	/**
+	 * @param line A line of text
+	 * @returns The line with what would start a block escaped, such as a
+	 * heading, a quote, or a list
+	 */
+	static lead(line: string) {
+		// most lines start with a letter, which starts no block
+		if (!/^[\s>=#+\-\d|:]/.test(line)) return line;
+
+		return (
+			line
+				// a quote needs no space after it, a heading takes up to six `#`, a
+				// line of `=` makes a heading of the one above, and one of dashes
+				// and pipes makes a table of it
+				.replace(
+					/^(\s*)(>|=+\s*$|[|:][|:\s]*-[-|:\s]*$|-[-|:\s]*$|(?:#{1,6}|[+-]|-{2,})(?=\s|$))/,
+					"$1\\$2",
+				)
+				// the escape goes before the delimiter, one before a digit is text
+				.replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2")
+		);
+	}
+
+	/**
+	 * @param text Text
+	 * @returns The text with each run of whitespace a single space
+	 */
+	static collapse(text: string) {
+		// most text has single spaces alone, which a test finds faster than a replace
+		return /\s\s|[^\S ]/.test(text) ? text.replace(/\s+/g, " ") : text;
+	}
+
+	/**
+	 * @param text Text to put in inline code
+	 * @returns Code span
+	 */
+	static code(text: string) {
+		// one line, so a value cannot start a line of its own, such as a form
+		// Each run of whitespace is matched once: a pattern for one around a line
+		// break would search a long run of spaces again from each of them
+		if (/[\r\n]/.test(text))
+			text = text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run));
+		// without text it is only backticks, which a later span's would close
+		text ||= " ";
+		const ticks = "`".repeat(Syntax.ticks(text) + 1);
+		const pad = /^`|`$|^ .* $/.test(text) ? " " : "";
+		return `${ticks}${pad}${text}${pad}${ticks}`;
+	}
+
+	/**
+	 * @param values Values
+	 * @returns Each as code, separated by commas
+	 */
+	static codes(values: string[]) {
+		return values.map((value) => Syntax.code(value)).join(", ");
+	}
+
+	/**
+	 * @param text Text
+	 * @returns Length of its longest run of backticks
+	 */
+	static ticks(text: string) {
+		// a loop, a spread of many runs would overflow the stack
+		let longest = 0;
+		for (const [run] of text.matchAll(/`+/g))
+			longest = Math.max(longest, run.length);
+		return longest;
+	}
+
+	/**
+	 * @param text Inline Markdown
+	 * @param marker Emphasis marker
+	 * @returns Text wrapped in the marker, with outer whitespace kept outside
+	 */
+	static wrap(text: string, marker: string) {
+		const inner = text.trim();
+		if (!inner) return text;
+
+		const start = text.length - text.trimStart().length;
+		return `${text.slice(0, start)}${marker}${inner}${marker}${text.slice(start + inner.length)}`;
+	}
+
+	/**
+	 * @param text Plain text
+	 * @returns Text with Markdown syntax characters escaped
+	 */
+	static escape(text: string) {
+		// most text has none of these characters, and one test costs less than
+		// the replaces below, which each read all of it
+		if (!/[\\`*[\]<~&_\0]/.test(text)) return text;
+
+		return (
+			text
+				// as an HTML parser does, so text never reads as source
+				.replaceAll(Syntax.source, "\uFFFD")
+				.replace(/[\\`*[\]<]/g, "\\$&")
+				// a run of `~`, which strikes text through or opens a fence, and not
+				// one alone, as in `~/projects`; and a character reference
+				.replace(/~(?=~)|(?<=~)~|&(?=#?\w+;)/g, "\\$&")
+				.replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) =>
+					m.replace("_", "\\_"),
+				)
+		);
+	}
+}
+
+/** Links and form actions of a page, resolved against its address */
+class Links {
+	/** What relative links and form actions resolve against */
+	readonly #base: string | URL | undefined;
+
+	/** What a path is written after: the base's scheme and host */
+	#origin: string | undefined;
+
+	/** Schemes links and images may use */
+	static readonly #schemes = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+	/**
+	 * A path or address that parsing would leave as it is written, as most
+	 * are: plain characters, no `.` or `..` segment, and a lowercase host name
+	 * that is not a number.
+	 */
+	static readonly #plainUrl =
+		/^(?:https?:\/\/[a-z][a-z\d]*(?:[.-][a-z][a-z\d]*)*(?=\/)|(?!\/\/))\/(?:[\w/-]|\.(?=\w))*(?:\?[\w=&./-]+)?(?:#[\w-]+)?$/;
+
+	/** Resolves a relative URL without a base, which is written relative again */
+	static readonly #relative = "https://relative.invalid/";
+
+	/** Origin of {@link Links.#relative} */
+	static readonly #relativeOrigin = "https://relative.invalid";
+
+	/** @param base What relative links and form actions resolve against */
+	constructor(base: string | URL | undefined) {
+		this.#base = base;
+	}
+
+	/**
+	 * @param href Possibly relative URL
+	 * @returns Resolved URL, `undefined` if it is invalid or not a safe scheme such as `javascript:`
+	 */
+	url(href: string) {
+		try {
+			// parsed first, browsers remove characters such as tabs from the scheme
+			const url = new URL(href, this.#base ?? Links.#relative);
+			if (Links.#schemes.has(url.protocol)) return url;
+		} catch {}
+	}
+
+	/**
+	 * @param href Possibly relative URL
+	 * @returns The URL to write, `undefined` if it is invalid or not a safe scheme
+	 */
+	link(href: string) {
+		if (Links.#plainUrl.test(href)) {
+			// with any username and password the base has, and empty for a base
+			// that is invalid or has no host, which parsing decides
+			if (this.#base !== undefined)
+				this.#origin ??= this.url("/")?.href.slice(0, -1) ?? "";
+
+			if (href[0] === "/") {
+				if (this.#origin === undefined) return href;
+				if (this.#origin.startsWith("http")) return this.#origin + href;
+			} else if (this.#origin !== "" && !href.startsWith(Links.#relative))
+				return href;
+		}
+
+		const url = this.url(href);
+		return url && this.href(url);
+	}
+
+	/**
+	 * @param url Resolved URL
+	 * @returns Relative when it was written relative without a base, such as
+	 * `/guide`, and whole when it names its own host, such as `https://docs.example/guide`
+	 */
+	href(url: URL) {
+		return this.#base || url.origin !== Links.#relativeOrigin
+			? url.href
+			: url.pathname + url.search + url.hash;
+	}
+
+	/**
+	 * @param url URL
+	 * @returns The URL as a link destination, characters that could end it are percent-encoded
+	 */
+	static destination(url: string) {
+		return url.replace(
+			/[\s()<>]/g,
+			(char) =>
+				`%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+		);
+	}
+}
+
 /** Writes Markdown from rendered chunks, one block at a time */
 export class Writer {
 	/** Allows the MCP endpoint to write a form as a tool call. */
@@ -233,13 +436,13 @@ export class Writer {
 	/** Blocks written */
 	#count = 0;
 
-	/** What relative links and form actions resolve against */
-	readonly #base: string | URL | undefined;
+	/** Links and form actions, resolved */
+	readonly #links: Links;
 
 	/** @param options Conversion options */
 	constructor(options: Options = {}) {
 		this.#options = options;
-		this.#base = options.base ?? options.context?.url;
+		this.#links = new Links(options.base ?? options.context?.url);
 	}
 
 	/** `<main>` has ended, so nothing after it is written */
@@ -571,13 +774,6 @@ export class Writer {
 	}
 
 	/**
-	 * Marks where a line of Markdown source starts in a paragraph, which is
-	 * written as it is: a character that text does not hold, as no HTML
-	 * parser keeps it
-	 */
-	static readonly #source = "\u0000";
-
-	/**
 	 * @param children Inline nodes
 	 * @returns Paragraph with line start characters escaped, except in a
 	 * line of Markdown source
@@ -586,42 +782,19 @@ export class Writer {
 		const text = this.#inline(children, true);
 
 		// most are one line, without Markdown source
-		if (!/[\r\n\0]/.test(text)) return Writer.#lead(text.trim());
+		if (!/[\r\n\0]/.test(text)) return Syntax.lead(text.trim());
 
 		return text
 			.split(/\r\n?|\n/)
 			.map((line) => {
 				const start = line.trimStart();
 				// a source line keeps its end, such as the two spaces of a line break
-				return start.startsWith(Writer.#source)
-					? start.replaceAll(Writer.#source, "")
-					: Writer.#lead(line.replaceAll(Writer.#source, "").trim());
+				return start.startsWith(Syntax.source)
+					? start.replaceAll(Syntax.source, "")
+					: Syntax.lead(line.replaceAll(Syntax.source, "").trim());
 			})
 			.join("\n")
 			.trim();
-	}
-
-	/**
-	 * @param line A line of text
-	 * @returns The line with what would start a block escaped, such as a
-	 * heading, a quote, or a list
-	 */
-	static #lead(line: string) {
-		// most lines start with a letter, which starts no block
-		if (!/^[\s>=#+\-\d|:]/.test(line)) return line;
-
-		return (
-			line
-				// a quote needs no space after it, a heading takes up to six `#`, a
-				// line of `=` makes a heading of the one above, and one of dashes
-				// and pipes makes a table of it
-				.replace(
-					/^(\s*)(>|=+\s*$|[|:][|:\s]*-[-|:\s]*$|-[-|:\s]*$|(?:#{1,6}|[+-]|-{2,})(?=\s|$))/,
-					"$1\\$2",
-				)
-				// the escape goes before the delimiter, one before a digit is text
-				.replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2")
-		);
 	}
 
 	/**
@@ -632,7 +805,7 @@ export class Writer {
 	static escape(text: string) {
 		return text
 			.split(/\r\n?|\n/)
-			.map((line) => Writer.#lead(Writer.#escape(line)))
+			.map((line) => Syntax.lead(Syntax.escape(line)))
 			.join("\n");
 	}
 
@@ -655,12 +828,12 @@ export class Writer {
 			case "h4":
 			case "h5":
 			case "h6": {
-				const text = Writer.#collapse(this.#inline(children)).trim();
+				const text = Syntax.collapse(this.#inline(children)).trim();
 				return text && `${"#".repeat(Number(tag[1]))} ${text}`;
 			}
 			case "dt":
 			case "summary":
-				return Writer.#wrap(this.#paragraph(children), "**");
+				return Syntax.wrap(this.#paragraph(children), "**");
 			case "ul":
 			case "ol":
 			case "menu":
@@ -668,7 +841,7 @@ export class Writer {
 			case "pre":
 				// a fence needs lines of its own, which there are none of in a link
 				return this.#inlined
-					? Writer.#code(Writer.#content(node))
+					? Syntax.code(Writer.#content(node))
 					: this.#pre(node);
 			case "blockquote": {
 				const text = this.#blocks(children);
@@ -747,12 +920,9 @@ export class Writer {
 		const text = Writer.#content(node)
 			.replace(/\r\n?/g, "\n")
 			.replace(/^\n|\n$/g, "");
-		const fence = "`".repeat(Math.max(3, Writer.#ticks(text) + 1));
+		const fence = "`".repeat(Math.max(3, Syntax.ticks(text) + 1));
 		return `${fence}${language ?? ""}\n${text}\n${fence}`;
 	}
-
-	/** Schemes links and images may use */
-	static readonly #schemes = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 	/**
 	 * @param node `<table>` element
@@ -829,7 +999,7 @@ export class Writer {
 		for (const cell of tr.children)
 			if (Writer.#isCell(cell))
 				cells.push(
-					Writer.#collapse(this.#inline(cell.children))
+					Syntax.collapse(this.#inline(cell.children))
 						.trim()
 						.replaceAll("|", "\\|"),
 				);
@@ -855,7 +1025,8 @@ export class Writer {
 	#form(node: Node, cell?: boolean) {
 		const method = (node.attrs.method ?? "GET").toUpperCase();
 		// an unsafe action is described as the page itself
-		const action = this.#url(node.attrs.action ?? "") ?? this.#url("")!;
+		const action =
+			this.#links.url(node.attrs.action ?? "") ?? this.#links.url("")!;
 		const tool = this.#options[Writer.tools]?.(method, action);
 		// read through an MCP endpoint, only what the agent can call is a form
 		if (this.#options[Writer.tools] && !tool) return "";
@@ -892,14 +1063,14 @@ export class Writer {
 		 * such as a delete
 		 */
 		const button = (text: string, attrs: Record<string, string>) => {
-			let line = Writer.#escape(text);
-			const to = attrs.formaction && this.#url(attrs.formaction);
+			let line = Syntax.escape(text);
+			const to = attrs.formaction && this.#links.url(attrs.formaction);
 			if (to) {
 				const by = (attrs.formmethod ?? method).toUpperCase();
 				const other = this.#options[Writer.tools]?.(by, to);
 				line += other
 					? ` (${Writer.#call(other)})`
-					: ` (${Writer.#code(`${by} ${this.#href(to)}`)})`;
+					: ` (${Syntax.code(`${by} ${this.#links.href(to)}`)})`;
 			}
 			submits.push(line);
 		};
@@ -914,7 +1085,7 @@ export class Writer {
 
 			if (type === "submit" || type === "image") {
 				button(
-					Writer.#collapse(
+					Syntax.collapse(
 						(type === "image" && attrs.alt?.trim()) ||
 							attrs.value ||
 							Writer.#label(control) ||
@@ -1097,7 +1268,7 @@ export class Writer {
 		// what the form calls: its tool, or the address it submits to
 		const call = tool
 			? Writer.#call(tool)
-			: Writer.#code(`${method} ${this.#href(action)}`);
+			: Syntax.code(`${method} ${this.#links.href(action)}`);
 		const submit = submits.join(", ");
 		while (notes.at(-1) === "") notes.pop();
 
@@ -1113,30 +1284,29 @@ export class Writer {
 					}))
 					.filter((f) => f.value.length || f.options.length || f.notes.length)
 					.map((f) => {
-						let line = `- ${Writer.#code(f.name)}`;
-						if (f.value.length) line += `: ${Writer.#codes(f.value)}`;
+						let line = `- ${Syntax.code(f.name)}`;
+						if (f.value.length) line += `: ${Syntax.codes(f.value)}`;
 						if (f.options.length)
-							line += `, options: ${Writer.#codes(f.options)}`;
+							line += `, options: ${Syntax.codes(f.options)}`;
 						return Writer.#notes(f, line);
 					})
 			: fields.map((f) => {
-					let line = `- ${Writer.#lead(Writer.#escape(Writer.#collapse(f.label)))} ${Writer.#code(f.name)} (${[Writer.#escape(Writer.#collapse(f.type)), ...f.rules].join(", ")})`;
-					if (f.options.length)
-						line += `, options: ${Writer.#codes(f.options)}`;
-					if (f.value.length) line += `, value: ${Writer.#codes(f.value)}`;
+					let line = `- ${Syntax.lead(Syntax.escape(Syntax.collapse(f.label)))} ${Syntax.code(f.name)} (${[Syntax.escape(Syntax.collapse(f.type)), ...f.rules].join(", ")})`;
+					if (f.options.length) line += `, options: ${Syntax.codes(f.options)}`;
+					if (f.value.length) line += `, value: ${Syntax.codes(f.value)}`;
 					return Writer.#notes(f, line);
 				});
 
 		// a call an agent can make as it is written, such as a delete beside
 		// each item, on one line, and only that fits in a table's cell
 		if ((tool || cell) && !lines.length && !notes.length)
-			return `${Writer.#lead(submit || "Submit")}: ${call}`;
+			return `${Syntax.lead(submit || "Submit")}: ${call}`;
 		if (cell) return "";
 
 		return [
 			...(tool
 				? [
-						`**Tool:** ${Writer.#code(tool.name)}`,
+						`**Tool:** ${Syntax.code(tool.name)}`,
 						"",
 						// arguments the address held, unless a field gives the same
 						...Object.entries(tool.args)
@@ -1148,7 +1318,7 @@ export class Writer {
 						// how to encode the body, for an agent that submits it itself
 						`**Form:** ${call}${
 							method !== "GET" && node.attrs.enctype
-								? ` as ${Writer.#code(node.attrs.enctype)}`
+								? ` as ${Syntax.code(node.attrs.enctype)}`
 								: ""
 						}`,
 						...(lines.length ? ["", ...lines] : []),
@@ -1319,7 +1489,7 @@ export class Writer {
 	 */
 	static #call(tool: { name: string; args: Record<string, string> }) {
 		return [
-			`tool ${Writer.#code(tool.name)}`,
+			`tool ${Syntax.code(tool.name)}`,
 			...Object.entries(tool.args).map(Writer.#argument),
 		].join(", ");
 	}
@@ -1329,7 +1499,7 @@ export class Writer {
 	 * @returns The argument, as code
 	 */
 	static #argument([name, value]: [string, string]) {
-		return `${Writer.#code(name)}: ${Writer.#code(value)}`;
+		return `${Syntax.code(name)}: ${Syntax.code(value)}`;
 	}
 
 	/**
@@ -1355,7 +1525,7 @@ export class Writer {
 
 		for (const child of children) {
 			if (typeof child === "string") {
-				out += Writer.#escape(Writer.#collapse(child));
+				out += Syntax.escape(Syntax.collapse(child));
 				continue;
 			}
 
@@ -1387,41 +1557,43 @@ export class Writer {
 				out += sources
 					? (child.children[0] as string).replace(
 							/(?:^|\r\n?|\n)[^\S\r\n]*(?=\S)/g,
-							`$&${Writer.#source}`,
+							`$&${Syntax.source}`,
 						)
 					: child.children[0];
 				break;
 			case "strong":
 			case "b":
-				out += Writer.#wrap(this.#inline(child.children, sources), "**");
+				out += Syntax.wrap(this.#inline(child.children, sources), "**");
 				break;
 			case "em":
 			case "i":
 			case "cite":
 			case "dfn":
-				out += Writer.#wrap(this.#inline(child.children, sources), "_");
+				out += Syntax.wrap(this.#inline(child.children, sources), "_");
 				break;
 			case "del":
 			case "s":
-				out += Writer.#wrap(this.#inline(child.children, sources), "~~");
+				out += Syntax.wrap(this.#inline(child.children, sources), "~~");
 				break;
 			case "code":
 			case "kbd":
 			case "samp":
-				out += Writer.#code(Writer.#collapse(Writer.#content(child)));
+				out += Syntax.code(Syntax.collapse(Writer.#content(child)));
 				break;
 			case "a": {
 				const label = Writer.#label(child);
 				const text = label
-					? Writer.#escape(label)
+					? Syntax.escape(label)
 					: this.#inline(child.children, sources).trim();
 				const href = child.attrs.href;
-				const url = href?.startsWith("#") ? href : href && this.#link(href);
+				const url = href?.startsWith("#")
+					? href
+					: href && this.#links.link(href);
 				if (!url) {
 					out += text;
 					break;
 				}
-				const destination = Writer.#destination(url);
+				const destination = Links.destination(url);
 				out +=
 					text === url || !text
 						? `<${destination}>`
@@ -1429,14 +1601,14 @@ export class Writer {
 				break;
 			}
 			case "img": {
-				const url = child.attrs.src && this.#link(child.attrs.src);
+				const url = child.attrs.src && this.#links.link(child.attrs.src);
 				if (url)
-					out += `![${Writer.#escape(Writer.#alt(child))}](${Writer.#destination(url)})`;
+					out += `![${Syntax.escape(Writer.#alt(child))}](${Links.destination(url)})`;
 				break;
 			}
 			case "svg":
 				if (child.attrs.role === "img")
-					out += ` ${Writer.#escape(Writer.#drawing(child))} `;
+					out += ` ${Syntax.escape(Writer.#drawing(child))} `;
 				break;
 			case "input":
 			case "select":
@@ -1448,7 +1620,7 @@ export class Writer {
 				if (child.tag === "button") {
 					const label = Writer.#label(child);
 					out += label
-						? Writer.#escape(label)
+						? Syntax.escape(label)
 						: this.#inline(child.children, sources);
 				}
 				if (!name) break;
@@ -1465,7 +1637,7 @@ export class Writer {
 						: child.tag === "select"
 							? (Writer.#chosen(child) ?? "")
 							: (value ?? "");
-					out += ` ${Writer.#code(sent ? `${name}=${sent}` : name)}${
+					out += ` ${Syntax.code(sent ? `${name}=${sent}` : name)}${
 						box && value !== undefined && checked ? " (checked)" : ""
 					} `;
 				}
@@ -1480,80 +1652,6 @@ export class Writer {
 		}
 
 		return out;
-	}
-
-	/**
-	 * @param href Possibly relative URL
-	 * @returns Resolved URL, `undefined` if it is invalid or not a safe scheme such as `javascript:`
-	 */
-	#url(href: string) {
-		try {
-			// parsed first, browsers remove characters such as tabs from the scheme
-			const url = new URL(href, this.#base ?? Writer.#relative);
-			if (Writer.#schemes.has(url.protocol)) return url;
-		} catch {}
-	}
-
-	/**
-	 * A path or address that parsing would leave as it is written, as most
-	 * are: plain characters, no `.` or `..` segment, and a lowercase host name
-	 * that is not a number.
-	 */
-	static readonly #plainUrl =
-		/^(?:https?:\/\/[a-z][a-z\d]*(?:[.-][a-z][a-z\d]*)*(?=\/)|(?!\/\/))\/(?:[\w/-]|\.(?=\w))*(?:\?[\w=&./-]+)?(?:#[\w-]+)?$/;
-
-	/** What a path is written after: the base's scheme and host */
-	#origin: string | undefined;
-
-	/**
-	 * @param href Possibly relative URL
-	 * @returns The URL to write, `undefined` if it is invalid or not a safe scheme
-	 */
-	#link(href: string) {
-		if (Writer.#plainUrl.test(href)) {
-			// with any username and password the base has, and empty for a base
-			// that is invalid or has no host, which parsing decides
-			if (this.#base !== undefined)
-				this.#origin ??= this.#url("/")?.href.slice(0, -1) ?? "";
-
-			if (href[0] === "/") {
-				if (this.#origin === undefined) return href;
-				if (this.#origin.startsWith("http")) return this.#origin + href;
-			} else if (this.#origin !== "" && !href.startsWith(Writer.#relative))
-				return href;
-		}
-
-		const url = this.#url(href);
-		return url && this.#href(url);
-	}
-
-	/**
-	 * @param url URL
-	 * @returns The URL as a link destination, characters that could end it are percent-encoded
-	 */
-	static #destination(url: string) {
-		return url.replace(
-			/[\s()<>]/g,
-			(char) =>
-				`%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
-		);
-	}
-
-	/** Resolves a relative URL without a base, which is written relative again */
-	static readonly #relative = "https://relative.invalid/";
-
-	/** Origin of {@link Writer.#relative} */
-	static readonly #relativeOrigin = "https://relative.invalid";
-
-	/**
-	 * @param url Resolved URL
-	 * @returns Relative when it was written relative without a base, such as
-	 * `/guide`, and whole when it names its own host, such as `https://docs.example/guide`
-	 */
-	#href(url: URL) {
-		return this.#base || url.origin !== Writer.#relativeOrigin
-			? url.href
-			: url.pathname + url.search + url.hash;
 	}
 
 	/** Raw HTML that starts with a block element, or a comment */
@@ -1622,18 +1720,9 @@ export class Writer {
 			"pattern",
 			"accept",
 		]) {
-			if (attrs[name]) rules.add(`${name} ${Writer.#code(attrs[name])}`);
+			if (attrs[name]) rules.add(`${name} ${Syntax.code(attrs[name])}`);
 		}
 		field.rules = [...rules];
-	}
-
-	/**
-	 * @param text Text
-	 * @returns The text with each run of whitespace a single space
-	 */
-	static #collapse(text: string) {
-		// most text has single spaces alone, which a test finds faster than a replace
-		return /\s\s|[^\S ]/.test(text) ? text.replace(/\s+/g, " ") : text;
 	}
 
 	/**
@@ -1653,7 +1742,7 @@ export class Writer {
 			else if (!omitControls || !["select", "textarea"].includes(child.tag))
 				text += " " + Writer.#plain(child, omitControls) + " ";
 		}
-		return Writer.#collapse(text).trim();
+		return Syntax.collapse(text).trim();
 	}
 
 	/**
@@ -1672,7 +1761,7 @@ export class Writer {
 	 */
 	static #drawing(svg: Node) {
 		return (
-			Writer.#collapse(svg.attrs["aria-label"] ?? "").trim() ||
+			Syntax.collapse(svg.attrs["aria-label"] ?? "").trim() ||
 			Writer.#plain(svg)
 		);
 	}
@@ -1701,7 +1790,7 @@ export class Writer {
 	static #label(node: Node) {
 		if (Writer.#worded(node)) return "";
 
-		const own = Writer.#collapse(node.attrs["aria-label"] ?? "").trim();
+		const own = Syntax.collapse(node.attrs["aria-label"] ?? "").trim();
 		if (own) return own;
 
 		for (const svg of Writer.#find(node, "svg")) {
@@ -1709,7 +1798,7 @@ export class Writer {
 			if (title) return title;
 		}
 
-		return Writer.#collapse(node.attrs.title ?? "").trim();
+		return Syntax.collapse(node.attrs.title ?? "").trim();
 	}
 
 	/**
@@ -1728,79 +1817,6 @@ export class Writer {
 							: Writer.#content(child),
 			)
 			.join("");
-	}
-
-	/**
-	 * @param text Text to put in inline code
-	 * @returns Code span
-	 */
-	static #code(text: string) {
-		// one line, so a value cannot start a line of its own, such as a form
-		// Each run of whitespace is matched once: a pattern for one around a line
-		// break would search a long run of spaces again from each of them
-		if (/[\r\n]/.test(text))
-			text = text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run));
-		// without text it is only backticks, which a later span's would close
-		text ||= " ";
-		const ticks = "`".repeat(Writer.#ticks(text) + 1);
-		const pad = /^`|`$|^ .* $/.test(text) ? " " : "";
-		return `${ticks}${pad}${text}${pad}${ticks}`;
-	}
-
-	/**
-	 * @param values Values
-	 * @returns Each as code, separated by commas
-	 */
-	static #codes(values: string[]) {
-		return values.map((value) => Writer.#code(value)).join(", ");
-	}
-
-	/**
-	 * @param text Text
-	 * @returns Length of its longest run of backticks
-	 */
-	static #ticks(text: string) {
-		// a loop, a spread of many runs would overflow the stack
-		let longest = 0;
-		for (const [run] of text.matchAll(/`+/g))
-			longest = Math.max(longest, run.length);
-		return longest;
-	}
-
-	/**
-	 * @param text Inline Markdown
-	 * @param marker Emphasis marker
-	 * @returns Text wrapped in the marker, with outer whitespace kept outside
-	 */
-	static #wrap(text: string, marker: string) {
-		const inner = text.trim();
-		if (!inner) return text;
-
-		const start = text.length - text.trimStart().length;
-		return `${text.slice(0, start)}${marker}${inner}${marker}${text.slice(start + inner.length)}`;
-	}
-
-	/**
-	 * @param text Plain text
-	 * @returns Text with Markdown syntax characters escaped
-	 */
-	static #escape(text: string) {
-		// most text has none of these characters, and one test costs less than
-		// the replaces below, which each read all of it
-		if (!/[\\`*[\]<~&_\0]/.test(text)) return text;
-
-		return (
-			text
-				// as an HTML parser does, so text never reads as source
-				.replaceAll(Writer.#source, "\uFFFD")
-				.replace(/[\\`*[\]<]/g, "\\$&")
-				// a run of `~`, which strikes text through or opens a fence, and not
-				// one alone, as in `~/projects`; and a character reference
-				.replace(/~(?=~)|(?<=~)~|&(?=#?\w+;)/g, "\\$&")
-				.replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) =>
-					m.replace("_", "\\_"),
-				)
-		);
 	}
 }
 

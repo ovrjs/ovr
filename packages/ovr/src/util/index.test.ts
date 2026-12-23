@@ -1,4 +1,6 @@
 import { Codec, Header } from "./index.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 /**
@@ -87,4 +89,31 @@ describe("Header.quality", () => {
 			0.5,
 		);
 	});
+});
+
+// V8 reads the private names of a class with more than 73 wrongly from a
+// compile cache in Node 22 and 24, which crashes the import, or a call later
+test("no class has more private names than V8 can cache", () => {
+	const src = join(import.meta.dirname, "..");
+	const counts: Record<string, number> = {};
+
+	for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+		if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+
+		const [, ...classes] = readFileSync(join(src, file), "utf8").split(
+			/^(?=(?:export )?(?:abstract )?class )/m,
+		);
+		for (const text of classes)
+			counts[`${file} ${/class (\w+)/.exec(text)![1]}`] = new Set(
+				Array.from(
+					text.matchAll(/^\t(?:[a-z]+ )*\*?(#\w+)/gm),
+					([, name]) => name,
+				),
+			).size;
+	}
+
+	// they are counted
+	expect(Object.keys(counts).length).toBeGreaterThan(30);
+	expect(Math.max(...Object.values(counts))).toBeGreaterThan(40);
+	expect(Object.entries(counts).filter(([, count]) => count > 70)).toEqual([]);
 });
