@@ -1,5 +1,12 @@
 # ovr
 
+## 7.1.2
+
+### Patch Changes
+
+- fa337f4: Send the text between two waits as soon as it is ready when it is in a list within a list, instead of holding it until the second wait ends.
+- 09cdece: Leave the passkey browser script out of the type declarations, where it was repeated as a literal type.
+
 ## 7.1.1
 
 ### Patch Changes
