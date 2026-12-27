@@ -1133,13 +1133,15 @@ class Parallel {
 	}
 
 	/**
-	 * Waits for the current child. The others go on meanwhile, a round of
-	 * steps at a time, so the current one is next as soon as it can be.
+	 * Waits for the current child, until it has output or can step: one may
+	 * render text and then wait again, and its text does not wait with it. The
+	 * others go on meanwhile, a round of steps at a time, so the current one is
+	 * next as soon as it can be.
 	 *
 	 * @param child Current child, which is waiting
 	 */
 	async #wait(child: Renderer) {
-		while (child.waiting && !this.#failed && !this.#closed) {
+		while (child.waiting && !child.queue && !this.#failed && !this.#closed) {
 			if (this.#rest()) await undefined;
 			else await new Promise<void>((resolve) => (this.#notify = resolve));
 		}

@@ -671,6 +671,49 @@ describe("stream", () => {
 		expect((await reader.read()).done).toBe(true);
 	});
 
+	test.each([
+		["one list", (child: JSX.Element) => child],
+		[
+			"a list in a list",
+			(child: JSX.Element) => jsx("div", { children: ["a", child] }),
+		],
+		[
+			"lists three deep",
+			(child: JSX.Element) =>
+				jsx("div", { children: ["a", jsx("div", { children: ["b", child] })] }),
+		],
+	])(
+		"sends the text between two waits before the second, in %s",
+		async (_name, within) => {
+			const first = deferred();
+			const second = deferred();
+			let html = "";
+
+			const reading = (async () => {
+				const decoder = new TextDecoder();
+
+				for await (const chunk of new Render({
+					markup: within(
+						jsx("p", {
+							children: [first.promise, " between ", second.promise],
+						}),
+					),
+				}).stream())
+					html += decoder.decode(chunk);
+			})();
+
+			// the render waits for the first before it is ready
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			first.resolve("first");
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(html).toMatch(/<p>first between $/);
+
+			second.resolve("second");
+			await reading;
+			expect(html).toContain("<p>first between second</p>");
+		},
+	);
+
 	test("renders no further ahead than the stream's buffer", async () => {
 		let read = 0;
 
