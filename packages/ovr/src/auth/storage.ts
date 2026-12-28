@@ -278,14 +278,21 @@ CREATE INDEX auth_links_expiration ON auth_links (expiration);`,
 		if (Math.abs(now - this.#pruned) < Time.minute) return;
 
 		this.#pruned = now;
-		const tables: Table<string, any>[] = [
-			Storage.challenges,
-			Storage.sessions,
-			Storage.links,
-		];
-		if (this.#oauth) tables.push(Storage.tokens);
-		for (const table of tables)
-			await this.#db.sql`DELETE FROM ${table} WHERE expiration <= ${now}`;
+		const { sql } = this.#db;
+		// a row a request holds is left for the next time, so this never waits
+		// for one while it holds others, such as for an account being deleted
+		const expired = (table: Table<string, any>) =>
+			sql`DELETE FROM ${table} WHERE id IN (
+				SELECT id FROM ${table} WHERE expiration <= ${now} FOR UPDATE SKIP LOCKED
+			)`;
+
+		// one statement, so a request waits for one, and not for each table's
+		await sql`
+			WITH challenges AS (${expired(Storage.challenges)}),
+				${this.#oauth ? sql`tokens AS (${expired(Storage.tokens)}),` : sql``}
+				links AS (${expired(Storage.links)})
+			${expired(Storage.sessions)}
+		`;
 	}
 
 	/** OAuth tables are in use, so their rows are pruned too */

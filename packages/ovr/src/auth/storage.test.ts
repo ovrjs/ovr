@@ -401,6 +401,43 @@ describe.skipIf(!process.env.OVR_TEST_DATABASE_URL)(
 			},
 		);
 
+		test("prunes in one query, without waiting for a row in use", async () => {
+			const row = (id: string, expiration: number) => ({
+				id,
+				user: "u",
+				expiration,
+				started: 0,
+				passkey: true,
+			});
+			for (const id of ["held", "old"])
+				await db.sql`INSERT INTO ${Storage.sessions} ${db.sql.values(Storage.sessions, row(id, 1))}`;
+			const ids = async () =>
+				(
+					await pool.query<{ id: string }>(
+						"SELECT id FROM auth_sessions ORDER BY id",
+					)
+				).rows.map(({ id }) => id);
+
+			const holder = await pool.connect();
+			const query = vi.spyOn(pool, "query");
+			try {
+				await holder.query("BEGIN");
+				await holder.query(
+					"SELECT 1 FROM auth_sessions WHERE id = 'held' FOR UPDATE",
+				);
+				// a new one prunes on its first write
+				await new Storage(db).sessions.set("new", row("new", Date.now() + 1e6));
+				expect(
+					query.mock.calls.filter(([text]) => text.includes("DELETE")),
+				).toHaveLength(1);
+				expect(await ids()).toEqual(["held", "new"]);
+			} finally {
+				query.mockRestore();
+				await holder.query("ROLLBACK");
+				holder.release();
+			}
+		});
+
 		test.each(["browser", "total"])(
 			"enforces the browser capacity across concurrent requests, with no total cap (%s)",
 			async (scope) => {

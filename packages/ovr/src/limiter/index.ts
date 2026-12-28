@@ -196,16 +196,25 @@ CREATE INDEX rate_limits_expiration ON rate_limits (expiration);`,
 		const now = Date.now();
 
 		// either direction, so a clock moving back cannot stop pruning
-		if (Math.abs(now - this.#pruned) >= Time.minute) {
-			this.#pruned = now;
-			await db.sql`DELETE FROM ${table} WHERE expiration <= ${now}`;
-		}
+		const prune = Math.abs(now - this.#pruned) >= Time.minute;
+		if (prune) this.#pruned = now;
+		// in the same statement, so the request does not wait for one more. This
+		// bucket is the insert's, and one another request holds is left for the
+		// next time, so two of these never wait for each other
+		const pruned = prune
+			? db.sql`WITH pruned AS (
+				DELETE FROM ${table} WHERE key IN (
+					SELECT key FROM ${table} WHERE expiration <= ${now}::bigint AND key <> ${key}
+					FOR UPDATE SKIP LOCKED
+				)
+			)`
+			: db.sql``;
 
 		// expired buckets start full, others refill continuously since their last use
 		const tokens = db.sql`CASE WHEN l.expiration > ${now}::bigint
 			THEN LEAST(${limit}::float8, l.tokens + GREATEST(0, ${now}::bigint - l.time) * ${limit}::float8 / ${interval}::float8)
 			ELSE ${limit}::float8 END`;
-		const admitted = await db.sql`
+		const admitted = await db.sql`${pruned}
 			INSERT INTO ${table} AS l (key, tokens, time, expiration)
 			-- a new bucket admits too, when it holds a whole token
 			SELECT ${key}, ${limit - 1}::float8, ${now}::bigint, ${now + interval}::bigint

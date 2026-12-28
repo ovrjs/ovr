@@ -172,6 +172,17 @@ describe("token buckets", () => {
 		]);
 		expect((await state.fetch()).status).toBe(200);
 	});
+
+	test("prunes in the query that admits, so a request waits for one", async () => {
+		const state = setup({ limit: 2, interval: 1000 });
+		await state.fetch();
+		vi.advanceTimersByTime(61000);
+		const query = vi.spyOn(engine, "query");
+		// its own expired bucket is in use again, not pruned
+		expect((await state.fetch()).status).toBe(200);
+		expect(query).toHaveBeenCalledTimes(1);
+		expect(await buckets()).toMatchObject([{ tokens: 1 }]);
+	});
 });
 
 test("a limiter needs a database", () => {
