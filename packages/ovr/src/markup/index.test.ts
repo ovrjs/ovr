@@ -986,3 +986,108 @@ describe("markup nested without end", () => {
 		expect(deep).toContain("After");
 	});
 });
+
+describe("lists written in place", () => {
+	const wait = async (log: string[], name: string, value: JSX.Element) => {
+		log.push(name);
+		await undefined;
+		log.push(`${name} done`);
+		return value;
+	};
+
+	test("the rest of every list starts once a child within them waits", async () => {
+		const log: string[] = [];
+		const Item = (props: { name: string }) => wait(log, props.name, props.name);
+		const page = jsx("main", {
+			children: [
+				"a & b",
+				jsx("ul", {
+					children: [
+						1,
+						jsx("li", { children: ["<", jsx(Item, { name: "one" })] }),
+						jsx(Item, { name: "two" }),
+					],
+				}),
+				jsx(Item, { name: "three" }),
+				"end",
+			],
+		});
+
+		expect(await new Render({ markup: page }).string()).toBe(
+			"<main>a &amp; b<ul>1<li>&lt;one</li>two</ul>threeend</main>",
+		);
+		expect(log.slice(0, 3)).toEqual(["one", "two", "three"]);
+	});
+
+	test("the rest start when a child throws, so no promise is left to reject", async () => {
+		const unhandled = vi.fn();
+		process.on("unhandledRejection", unhandled);
+
+		try {
+			const log: string[] = [];
+			const page = [
+				jsx("p", {
+					children: [
+						jsx(() => {
+							throw new Error("first");
+						}, {}),
+						Promise.reject(new Error("second")),
+					],
+				}),
+				jsx(() => wait(log, "after", null), {}),
+			];
+
+			await expect(new Render({ markup: page }).string()).rejects.toThrow(
+				"first",
+			);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(log).toEqual(["after", "after done"]);
+			expect(unhandled).not.toHaveBeenCalled();
+		} finally {
+			process.off("unhandledRejection", unhandled);
+		}
+	});
+
+	test("generators and sets within lists keep their place, and end", async () => {
+		let ended = 0;
+		const generate = function* () {
+			try {
+				yield "g";
+				yield jsx("b", { children: ["h", 2] });
+			} finally {
+				ended++;
+			}
+		};
+		const page = [
+			"x",
+			[jsx("i", { children: ["y", generate()] }), "z"],
+			new Set(["s", Promise.resolve("t")]),
+			[null, false, "", 0, 5n],
+		];
+
+		expect(await new Render({ markup: page }).string()).toBe(
+			"x<i>yg<b>h2</b></i>zst05",
+		);
+		expect(ended).toBe(1);
+	});
+
+	test("a list longer than a piece, and lists too deep for one call, are whole", async () => {
+		const row = (i: number) =>
+			jsx("li", { children: ["row ", i, " ", "x".repeat(40)] });
+		const rows = Array.from({ length: 3000 }, (_, i) => row(i));
+		const text = await new Response(
+			new Render({ markup: jsx("ul", { children: [rows, "end"] }) }).stream(),
+		).text();
+
+		expect(text).toBe(
+			`<ul>${Array.from({ length: 3000 }, (_, i) => `<li>row ${i} ${"x".repeat(40)}</li>`).join("")}end</ul>`,
+		);
+
+		const depth = 3000;
+		const Nest = (props: { depth: number }): JSX.Element =>
+			props.depth ? ["(", jsx(Nest, { depth: props.depth - 1 }), ")"] : "·";
+		expect(await new Render({ markup: jsx(Nest, { depth }) }).string()).toBe(
+			`${"(".repeat(depth)}·${")".repeat(depth)}`,
+		);
+	});
+});
