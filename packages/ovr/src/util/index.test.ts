@@ -117,3 +117,18 @@ test("no class has more private names than V8 can cache", () => {
 	expect(Math.max(...Object.values(counts))).toBeGreaterThan(40);
 	expect(Object.entries(counts).filter(([, count]) => count > 70)).toEqual([]);
 });
+
+test("text of any length is encoded whole, each time into its own bytes", () => {
+	const encoder = new TextEncoder();
+	const first = Codec.encode("first");
+
+	for (const text of ["", "a", "é", "€", "😀", "\ud83d"])
+		for (const length of [1, 21845, 21846, 70000]) {
+			const long = text.repeat(length);
+			// far faster than comparing the arrays
+			expect(Buffer.compare(Codec.encode(long), encoder.encode(long))).toBe(0);
+		}
+
+	expect(first).toEqual(encoder.encode("first"));
+	expect(first.buffer.byteLength).toBe(5);
+});

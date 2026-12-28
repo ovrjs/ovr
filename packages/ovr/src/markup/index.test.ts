@@ -1091,3 +1091,26 @@ describe("lists written in place", () => {
 		);
 	});
 });
+
+test("a stream sends the last end tags with the text before them", async () => {
+	const pieces = async (body: JSX.Element) => {
+		const sent: string[] = [];
+		const decoder = new TextDecoder();
+		const page = jsx("html", { children: jsx("body", { children: body }) });
+		for await (const bytes of new Render({ markup: page }).stream())
+			sent.push(decoder.decode(bytes));
+		return sent;
+	};
+	const long = "x".repeat(3000);
+	const list = () => [
+		jsx("p", { children: long }),
+		jsx("p", { children: "end" }),
+	];
+	const end = `<p>${long}</p><p>end</p></body></html>`;
+
+	expect(await pieces(list())).toEqual([`<!doctype html><html><body>${end}`]);
+	expect(await pieces(["a", Promise.resolve(list())])).toEqual([
+		"<!doctype html><html><body>a",
+		end,
+	]);
+});

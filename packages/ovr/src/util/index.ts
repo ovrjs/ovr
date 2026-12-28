@@ -285,6 +285,10 @@ export class Checksum {
 /** Shared encoding to use across features */
 export class Codec {
 	static #encoder = new TextEncoder();
+
+	/** Room to encode text in, for all but the longest */
+	static #scratch?: Uint8Array<ArrayBuffer>;
+
 	static #decoder = new TextDecoder("utf-8", { fatal: true });
 
 	/**
@@ -294,7 +298,13 @@ export class Codec {
 	 * @returns UTF-8 bytes
 	 */
 	static encode(s: string) {
-		return Codec.#encoder.encode(s);
+		const scratch = (Codec.#scratch ??= new Uint8Array(64 * Size.kb));
+
+		// a character is at most three bytes
+		if (s.length * 3 > scratch.length) return Codec.#encoder.encode(s);
+
+		// twice as fast in Bun for text that was added to, and the same in Node
+		return scratch.slice(0, Codec.#encoder.encodeInto(s, scratch).written);
 	}
 
 	/**

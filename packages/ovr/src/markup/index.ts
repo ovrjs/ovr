@@ -596,6 +596,26 @@ export class Renderer {
 	}
 
 	/**
+	 * What only ends elements is written with the text before it, so a page is
+	 * not sent with its last tags, such as `</html>`, in a piece of their own.
+	 *
+	 * @returns The end tags that are next
+	 */
+	#end() {
+		const stack = this.#stack;
+		let text = "";
+
+		while (!this.#next && stack?.length) {
+			const top = stack[stack.length - 1]!;
+			if (top instanceof Tags) text += top.closed;
+			else if (!(top instanceof Parallel && top.done)) break;
+			stack.pop();
+		}
+
+		return text;
+	}
+
+	/**
 	 * Renders the lists in progress as `Parallel` instead, from the innermost:
 	 * the current child of each goes on in a render of its own, and the rest
 	 * start.
@@ -667,7 +687,7 @@ export class Renderer {
 
 		for (;;) {
 			if (text.length >= Renderer.limit) {
-				if (!this.#lists) return text;
+				if (!this.#lists) return text + this.#end();
 
 				// every child of a list starts before its text is read
 				if (text.length >= Parallel.piece) {
@@ -1085,6 +1105,21 @@ class Parallel {
 	 */
 	#push(child: Renderer | Output) {
 		return (this.#children ??= []).push(child);
+	}
+
+	/** `true` when all of the children have been read */
+	get done() {
+		const children = this.#children!;
+		const child = children[this.#current];
+
+		return (
+			!this.#failed &&
+			(!child ||
+				(child instanceof Renderer &&
+					child.done &&
+					!child.queue &&
+					this.#current === children.length - 1))
+		);
 	}
 
 	/** @returns The next step of the children, in their order */

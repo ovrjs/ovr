@@ -218,7 +218,12 @@ export class Render {
 						while (!cancelled && (result = render.step())) {
 							if (!(result instanceof Promise)) {
 								text += result.toString();
-								if (text.length >= highWaterMark) break;
+								if (
+									text.length >= highWaterMark &&
+									// nothing is left but to close
+									!(render instanceof Renderer && render.finished)
+								)
+									break;
 							} else if (Render.#whole(text)) {
 								// send what is rendered before waiting for more
 								wait = result;
