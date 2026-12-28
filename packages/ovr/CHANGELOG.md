@@ -1,5 +1,15 @@
 # ovr
 
+## 7.1.4
+
+### Patch Changes
+
+- 6d15a7a: Escape text in Markdown pages faster, by looking only for the characters it has.
+- 9bdccdf: Read submitted forms in about half the time. A form of up to 64 KB without a streamed file is read at once instead of as a stream, its text fields are read without waiting between them, and a list's cells are sorted into their rows once as they arrive.
+- 5066d78: Parse valid values with `Schema` faster, by building an issue's path only when there is one.
+- ef3c374: Read a small MCP or OAuth request's body at once instead of as a stream, which takes about a third off the CPU time of a small tool call behind a server.
+- 5c60a12: Delete expired rate limits, sessions, and sign-in state without a query of its own for each table. The first limited request a minute, and each new instance's first, waits for one less query, and signing in for up to three less.
+
 ## 7.1.3
 
 ### Patch Changes
