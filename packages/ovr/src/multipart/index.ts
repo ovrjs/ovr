@@ -382,9 +382,6 @@ export class Multipart {
 	/** How far to look for a needle alone, as most fields' values are short */
 	static readonly #near = 512;
 
-	/** Most bytes of a body read at once for a form, a larger one is streamed */
-	static readonly #small = 64 * Size.kb;
-
 	/** New line needle shared by requests and parts. */
 	static #newLine: Needle | undefined;
 
@@ -478,9 +475,9 @@ export class Multipart {
 		}
 		this.#req = req;
 
-		// a server makes a stream of a body when it is asked for one, which costs
-		// more than all the rest of reading a small form
-		if (!this.#isSmall()) this.#open();
+		// a small body may be read at once instead, which is known once it is read
+		const { memory, payload } = this.#options;
+		if (!Codec.small(req, Math.min(memory, payload))) this.#open();
 
 		this.#opening = `--${boundary}`;
 		this.#boundary = new Needle(`\r\n${this.#opening}`);
@@ -488,16 +485,6 @@ export class Multipart {
 		// allocated lazily on first copy so small forms don't allocate 65KB upfront;
 		// a plain buffer, a resizable one is slower to make and to search
 		this.#scratch = new Uint8Array(0);
-	}
-
-	/** @returns `true` for a body whose stated length is small and within the limits */
-	#isSmall() {
-		const length = Number(this.#req.headers.get(Header.name.length));
-		return (
-			length > 0 &&
-			length <=
-				Math.min(Multipart.#small, this.#options.memory, this.#options.payload)
-		);
 	}
 
 	/** Start to read the body as a stream */

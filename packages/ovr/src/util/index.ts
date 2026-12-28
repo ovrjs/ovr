@@ -380,8 +380,34 @@ export class Codec {
 			: Codec.#join(chunks, new Uint8Array(size));
 	}
 
-	/** Largest body kept as its chunks until it ends, in bytes */
+	/** Largest body kept as its chunks until it ends, or read at once, in bytes */
 	static readonly #small = 65536;
+
+	/**
+	 * A server makes a stream of a body when it is asked for one, which costs
+	 * more than all the rest of reading a small one, so that is read at once.
+	 *
+	 * @param req Request
+	 * @param limit Largest size in bytes
+	 * @returns `true` for a request that states its body is small and within
+	 * the limit. The length is only stated, so what is read is still checked.
+	 */
+	static small(req: Request, limit: number) {
+		const length = Number(req.headers.get(Header.name.length));
+		return length > 0 && length <= Math.min(limit, Codec.#small);
+	}
+
+	/**
+	 * @param req Request to read the body of
+	 * @param limit Largest size in bytes
+	 * @returns The bytes, or `undefined` when the body is too large
+	 */
+	static async body(req: Request, limit: number) {
+		if (!Codec.small(req, limit)) return Codec.read(req.body, limit);
+
+		const bytes = new Uint8Array(await req.arrayBuffer());
+		return bytes.length > limit ? undefined : bytes;
+	}
 
 	/**
 	 * @param chunks Chunks to join

@@ -285,7 +285,7 @@ export class OAuth {
 
 		/** @returns Body parameters, bounded in size */
 		const body = async (c: Context) => {
-			const bytes = await Codec.read(c.req.body, OAuth.#limit);
+			const bytes = await Codec.body(c.req, OAuth.#limit);
 			if (!bytes) return;
 			try {
 				return Codec.decode(bytes);

@@ -479,9 +479,9 @@ export class Mcp<P extends string = string> {
 		// a tool's file arguments are in it
 		const limit = this.#app!.memory;
 		const text =
-			Number(c.req.headers.get("content-length")) > limit
+			Number(c.req.headers.get(Header.name.length)) > limit
 				? undefined
-				: await Mcp.#text(c.req.body, limit);
+				: await Mcp.#text(c.req, limit);
 		if (text === undefined)
 			// the limit, so an agent knows how far to shrink a file, which base64
 			// makes about a third larger
@@ -523,13 +523,13 @@ export class Mcp<P extends string = string> {
 	 * Its own function, so the body's bytes are let go once decoded: a
 	 * variable that held them would keep them while the text is parsed.
 	 *
-	 * @param body Request body
+	 * @param req Request
 	 * @param limit Largest size in bytes
 	 * @returns The body's text, `undefined` when it is too large, or `null`
 	 * when it is not UTF-8
 	 */
-	static async #text(body: ReadableStream<Uint8Array> | null, limit: number) {
-		const bytes = await Codec.read(body, limit);
+	static async #text(req: Request, limit: number) {
+		const bytes = await Codec.body(req, limit);
 		if (!bytes) return;
 		try {
 			return Codec.decode(bytes);
@@ -1095,11 +1095,13 @@ export class Mcp<P extends string = string> {
 			body += `--${boundary}\r\nContent-Disposition: form-data; name="${escaped}"\r\n\r\n${lines(value)}\r\n`;
 		}
 
-		// text alone is written whole, which the route reads in one chunk, and
-		// not in one for every part
+		// text alone is written whole, with its length, so the route reads it at
+		// once, and not in a chunk for every part
+		const bytes = Codec.encode(`${body}--${boundary}--\r\n`);
 		return {
-			body: `${body}--${boundary}--\r\n`,
+			body: bytes,
 			headers: {
+				[Header.name.length]: String(bytes.length),
 				[Header.name.type]: `multipart/form-data; boundary=${boundary}`,
 			},
 		};
