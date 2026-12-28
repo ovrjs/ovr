@@ -3452,39 +3452,72 @@ describe("agents", () => {
 		};
 	}
 
-	const token = (app: App, body: Record<string, string>) =>
-		app.fetch(`${origin}/oauth/token`, {
+	/** Requests state their body's length, as a client's do, so it is read at once */
+	const sized = (body: string) => ({
+		"content-length": String(Codec.encode(body).length),
+	});
+
+	const token = (
+		app: App,
+		values: Record<string, string>,
+		headers?: Record<string, string>,
+	) => {
+		const body = new URLSearchParams({ resource: mcp, ...values }).toString();
+		return app.fetch(`${origin}/oauth/token`, {
 			method: "POST",
-			headers: { "content-type": "application/x-www-form-urlencoded" },
-			body: new URLSearchParams({ resource: mcp, ...body }),
+			headers: {
+				"content-type": "application/x-www-form-urlencoded",
+				...sized(body),
+				...headers,
+			},
+			body,
 			ip,
 		});
+	};
 
-	const call = (app: App, access: string | undefined, text: string) =>
-		app.fetch(mcp, {
+	const call = (app: App, access: string | undefined, text: string) => {
+		const body = JSON.stringify({
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: {
+				name: "post_notes",
+				arguments: { text },
+				_meta: {
+					"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+					"io.modelcontextprotocol/clientCapabilities": {},
+				},
+			},
+		});
+		return app.fetch(mcp, {
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
+				...sized(body),
 				"mcp-protocol-version": "2026-07-28",
 				"mcp-method": "tools/call",
 				"mcp-name": "post_notes",
 				...(access ? { authorization: `Bearer ${access}` } : {}),
 			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: {
-					name: "post_notes",
-					arguments: { text },
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-						"io.modelcontextprotocol/clientCapabilities": {},
-					},
-				},
-			}),
+			body,
 			ip,
 		});
+	};
+
+	test("a token request over the limit is refused, whatever length it states", async () => {
+		const { app } = agents();
+		const values = { grant_type: "refresh_token", refresh_token: "x" };
+		const error = async (res: Response) => (await res.json()).error;
+		// one that fits is read, and its unknown token refused
+		expect(await error(await token(app, values))).toBe("invalid_grant");
+
+		const over = { ...values, padding: "x".repeat(16 * 1024) };
+		expect(await error(await token(app, over))).toBe("invalid_request");
+		for (const length of ["1", "16384", "0", "x"])
+			expect(
+				await error(await token(app, over, { "content-length": length })),
+			).toBe("invalid_request");
+	});
 
 	test("the code exchange needs redirect_uri only when the authorization request named it", async () => {
 		for (const named of [false, true]) {
