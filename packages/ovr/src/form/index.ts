@@ -107,7 +107,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	static clean(url: URL) {
 		const own: readonly string[] = Form.params;
 
-		if (own.some((param) => url.searchParams.has(param))) {
+		if (url.search && own.some((param) => url.searchParams.has(param))) {
 			const search = url.search
 				.slice(1)
 				.split("&")
@@ -150,6 +150,9 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 	/** Field names in definition order. */
 	readonly names: ShapeUtil.Name<Shape>[];
 
+	/** If a field's files are streamed, which the handler reads. */
+	readonly #streams: boolean;
+
 	/** Names of the lists, whose cells are named by them. */
 	readonly #lists: ShapeUtil.Name<Shape>[];
 
@@ -165,6 +168,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		this.shape = shape;
 		this.names = Object.keys(this.shape) as ShapeUtil.Name<Shape>[];
 		this.#lists = this.names.filter((name) => this.shape[name]!.item);
+		this.#streams = this.names.some((name) => this.shape[name]!.streaming);
 		this.#id = Checksum.djb2(this.names.join());
 		this.parts = Object.values(this.shape).reduce(
 			(sum, field) => sum + field.parts,
@@ -204,9 +208,33 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 		for (const list of this.#lists) {
 			const field = this.shape[list]!;
-			if (FieldSchema.place(field.item!, list, name) !== undefined)
-				return field;
+			if (FieldSchema.cell(field.item!, list, name)) return field;
 		}
+	}
+
+	/**
+	 * @param entries Where to keep it
+	 * @param name Form data name
+	 * @param value Its value
+	 * @returns `false` when no field has the name
+	 */
+	#add(entries: Entries, name: string, value: FormDataEntryValue) {
+		let known = false;
+
+		if (Object.hasOwn(this.shape, name)) {
+			entries.append(name, value);
+			known = true;
+		}
+
+		for (const list of this.#lists) {
+			const cell = FieldSchema.cell(this.shape[list]!.item!, list, name);
+			if (cell) {
+				entries.row(list, cell[0]).append(cell[1], value);
+				known = true;
+			}
+		}
+
+		return known;
 	}
 
 	/**
@@ -444,15 +472,18 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 			// a GET form's submission is the page's URL, which fills its fields
 			const { searchParams } = url;
+			const entries = new Entries();
+			let sent = false;
+			for (const [name, value] of searchParams)
+				if (this.#add(entries, name, value)) sent = true;
+			// and once it sends any of them, what is wrong is found again in it
+			const issues = sent ? (await this.parse(searchParams)).issues : undefined;
 			const values = this.#sanitize(
 				this.names.reduce<Record<string, unknown>>((data, name) => {
-					// a list's cells are named by it, so its own name is not there
-					if (searchParams.has(name) || this.shape[name]!.item) {
-						const value = FieldSchema.read(
-							this.shape[name]!,
-							searchParams,
-							name,
-						);
+					const field = this.shape[name]!;
+
+					if (field.item ? entries.rows(name) : entries.has(name)) {
+						const value = FieldSchema.read(field, entries, name);
 
 						if (value != null) Validation.own(data, name, value);
 					}
@@ -460,12 +491,6 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 					return data;
 				}, {}),
 			);
-			// and once it sends any of them, what is wrong is found again in it
-			const issues = Array.from(searchParams.keys()).some((key) =>
-				this.#field(key),
-			)
-				? (await this.parse(searchParams)).issues
-				: undefined;
 
 			return issues || values
 				? { id: this.#id, ...(issues && { issues }), ...(values && { values }) }
@@ -580,25 +605,29 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 		const updates: Record<string, unknown> = {};
 		const issues: Schema.Issue[] = [];
 		const values: Record<string, unknown> = {};
-		let form: FormData | URLSearchParams;
+		const form = new Entries();
 		let stream: AsyncGenerator<Multipart.Part> | undefined;
 		/** Stops reading the request's parts, when it is read one at a time */
 		let stop: (() => Promise<unknown>) | undefined;
 
 		if (source instanceof FormData) {
-			form = source;
-
-			for (const name of new Set(source.keys())) {
-				if (!this.#field(name)) issues.push(this.#unexpected(name, path));
-			}
+			const unknown = new Set<string>();
+			for (const [name, value] of source)
+				if (!this.#add(form, name, value)) unknown.add(name);
+			for (const name of unknown) issues.push(this.#unexpected(name, path));
 		} else if (source instanceof URLSearchParams) {
-			form = source;
+			for (const [name, value] of source) this.#add(form, name, value);
 		} else {
 			// the only other source is a Multipart, read one part at a time
-			form = new FormData();
-			const iter = source[TextPart.read](
-				(name) => !this.#field(name)?.streaming,
-			);
+			const iter = source[TextPart.read]({
+				whole: !this.#streams,
+				reads: (name) => !this.#streams || !this.#field(name)?.streaming,
+				take: (name, value) => {
+					// after a streamed file, only files are expected
+					if (!stream && !this.#add(form, name, value))
+						issues.push(this.#unexpected(name, path));
+				},
+			});
 			stop = () => iter.return().catch(() => {});
 			/** Files chosen for each streamed field */
 			const chosen = new Map<string, number>();
@@ -631,7 +660,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 			// a failure ends the parts, which also stops the upload
 			try {
-				let current: IteratorResult<Multipart.Part | TextPart>;
+				let current: IteratorResult<Multipart.Part>;
 
 				while ((current = await iter.next()) && !current.done) {
 					const part = current.value;
@@ -641,8 +670,6 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 						if (!field) {
 							issues.push(this.#unexpected(part.name, path));
-						} else if (part instanceof TextPart) {
-							form.append(part.name, part.text);
 						} else if (field.streaming) {
 							const problems = streamed(part);
 							if (problems === null) continue;
@@ -658,16 +685,12 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 									// this is why the multipart can't be passed directly
 									yield part;
 
-									let next: IteratorResult<Multipart.Part | TextPart>;
+									let next: IteratorResult<Multipart.Part>;
 
 									// only the parts of streamed fields that pass their
 									// checks, which the handler expects
 									while ((next = await iter.next()) && !next.done) {
-										if (
-											!(next.value instanceof TextPart) &&
-											streamed(next.value) === undefined
-										)
-											yield next.value;
+										if (streamed(next.value) === undefined) yield next.value;
 									}
 								} finally {
 									try {
@@ -678,7 +701,7 @@ export class Form<Shape extends Field.Shape = Field.Shape> {
 
 							break;
 						} else {
-							form.append(part.name, await part.value());
+							this.#add(form, part.name, await part.value());
 						}
 					}
 				}
@@ -938,10 +961,88 @@ class Input {
 	 * @param name HTML name attribute
 	 * @returns Every value of the name, or `undefined` when there is none
 	 */
-	static readMany(data: FormData | URLSearchParams, name: string) {
+	static readMany(data: Entries, name: string) {
 		const value = data.getAll(name);
 
 		return value.length ? value : undefined;
+	}
+}
+
+/**
+ * What a form was sent, by field: a list's cells by their row, so each is
+ * found once as it arrives, and not again for every field that reads.
+ */
+class Entries {
+	/** A name's value, or its values when it was sent more than once */
+	readonly #values = new Map<
+		string,
+		FormDataEntryValue | FormDataEntryValue[]
+	>();
+
+	/** Rows of each list, by place, whose names are its cells' keys */
+	#rows: Map<string, Map<number, Entries>> | undefined;
+
+	/**
+	 * @param name Form data name
+	 * @param value Its value, after those it has
+	 */
+	append(name: string, value: FormDataEntryValue) {
+		const current = this.#values.get(name);
+
+		if (current === undefined) this.#values.set(name, value);
+		else if (Array.isArray(current)) current.push(value);
+		else this.#values.set(name, [current, value]);
+	}
+
+	/**
+	 * @param name Form data name
+	 * @returns Its first value, or `null`
+	 */
+	get(name: string) {
+		const value = this.#values.get(name) ?? null;
+
+		return Array.isArray(value) ? value[0]! : value;
+	}
+
+	/**
+	 * @param name Form data name
+	 * @returns Each of its values
+	 */
+	getAll(name: string) {
+		const value = this.#values.get(name);
+
+		return Array.isArray(value) ? value : value === undefined ? [] : [value];
+	}
+
+	/**
+	 * @param name Form data name
+	 * @returns `true` when it has a value
+	 */
+	has(name: string) {
+		return this.#values.has(name);
+	}
+
+	/**
+	 * @param list Name of a list
+	 * @param place Place of a row
+	 * @returns The row, made if it is new
+	 */
+	row(list: string, place: number) {
+		let rows = (this.#rows ??= new Map()).get(list);
+		if (!rows) this.#rows.set(list, (rows = new Map()));
+
+		let row = rows.get(place);
+		if (!row) rows.set(place, (row = new Entries()));
+
+		return row;
+	}
+
+	/**
+	 * @param list Name of a list
+	 * @returns Its rows by place, `undefined` when none was sent
+	 */
+	rows(list: string) {
+		return this.#rows?.get(list);
 	}
 }
 
@@ -1045,7 +1146,7 @@ class FieldSchema<
 			// group would make every box required
 			this.type !== "checkbox" &&
 			this.type !== "hidden" &&
-			Boolean(this.parse(this.#read(new URLSearchParams(), "")).issues));
+			Boolean(this.parse(this.#read(new Entries(), "")).issues));
 	}
 
 	/** Inputs whose value is text a person types */
@@ -1225,11 +1326,7 @@ class FieldSchema<
 	 * @param name HTML name attribute
 	 * @returns Raw field input
 	 */
-	static read(
-		field: Field.Any,
-		data: FormData | URLSearchParams,
-		name: string,
-	) {
+	static read(field: Field.Any, data: Entries, name: string) {
 		return field.#read(data, name);
 	}
 
@@ -1241,11 +1338,7 @@ class FieldSchema<
 	 * for a box that is not ticked or a choice not made, so those are always
 	 * sent: empty is their value.
 	 */
-	static sent(
-		field: Field.Any,
-		data: FormData | URLSearchParams,
-		name: string,
-	) {
+	static sent(field: Field.Any, data: Entries, name: string) {
 		if (
 			field.type === "checkbox" ||
 			field.type === "radio" ||
@@ -1253,37 +1346,47 @@ class FieldSchema<
 		)
 			return true;
 
-		const { item } = field;
-		if (!item) return data.has(name);
-
-		// a list's cells are named by it
-		for (const key of data.keys())
-			if (FieldSchema.place(item, name, key) !== undefined) return true;
-		return false;
+		return field.item ? data.rows(name) !== undefined : data.has(name);
 	}
 
 	/**
 	 * @param item What each item of the list is
 	 * @param list The list's name
 	 * @param name Form data name
-	 * @returns The place of the item the name is a cell of, such as 2 for
-	 * `steps.2` or `ingredients.2.amount`, `undefined` for any other name
+	 * @returns The place of the item the name is a cell of, and the cell's key,
+	 * such as `[2, "amount"]` for `ingredients.2.amount`, or `[2, ""]` for
+	 * `steps.2` of a list of one field, `undefined` for any other name
 	 */
-	static place(item: Field.Item, list: string, name: string) {
-		if (!name.startsWith(`${list}.`)) return;
+	static cell(
+		item: Field.Item,
+		list: string,
+		name: string,
+	): [place: number, key: string] | undefined {
+		const start = list.length + 1;
+		// its other names are most often another field's
+		if (name.charCodeAt(list.length) !== 46 || !name.startsWith(list)) return;
 
-		const [, place, key] =
-			/^(0|[1-9]\d{0,8})(?:\.(.+))?$/s.exec(name.slice(list.length + 1)) ?? [];
+		// a place is 0, or up to nine digits that do not start with it
+		let place = 0;
+		let end = start;
+		for (; end < start + 9; end++) {
+			const digit = name.charCodeAt(end) - 48;
+			if (!(digit >= 0 && digit <= 9)) break;
+			place = place * 10 + digit;
+			if (!place) {
+				end++;
+				break;
+			}
+		}
+		if (end === start) return;
 
-		if (
-			place === undefined ||
-			(item instanceof FieldSchema
-				? key !== undefined
-				: key === undefined || !Object.hasOwn(item, key))
-		)
-			return;
+		if (item instanceof FieldSchema)
+			return end === name.length ? [place, ""] : undefined;
 
-		return Number(place);
+		if (name.charCodeAt(end) !== 46) return;
+		const key = name.slice(end + 1);
+
+		return key && Object.hasOwn(item, key) ? [place, key] : undefined;
 	}
 
 	/**
@@ -1294,34 +1397,24 @@ class FieldSchema<
 	static items(item: Field.Item): Field.Read {
 		const filled = (value: Field.Input) =>
 			value !== undefined && value !== false;
+		const cells = item instanceof FieldSchema ? [] : Object.entries(item);
 
 		return (all, name) => {
-			// each row's own entries, found in one pass: reading a cell from
-			// all of them would cost the whole form again for every cell
-			const rows = new Map<number, FormData>();
-			for (const [key, value] of all) {
-				const place = FieldSchema.place(item, name, key);
-				if (place === undefined) continue;
-
-				let row = rows.get(place);
-				if (!row) rows.set(place, (row = new FormData()));
-				row.append(key, value);
-			}
+			const rows = all.rows(name);
+			if (!rows) return;
 
 			const items: Field.Input.Cell[] | Record<string, Field.Input.Cell>[] = [];
-			for (const [place, data] of [...rows].sort(([a], [b]) => a - b)) {
-				const at = `${name}.${place}`;
-
+			for (const [, data] of [...rows].sort(([a], [b]) => a - b)) {
 				if (item instanceof FieldSchema) {
-					const value = item.#read(data, at) as Field.Input.Cell;
+					const value = item.#read(data, "") as Field.Input.Cell;
 					if (filled(value)) (items as Field.Input.Cell[]).push(value);
 					continue;
 				}
 
 				const row: Record<string, Field.Input.Cell> = {};
 				let any = false;
-				for (const [key, cell] of Object.entries(item)) {
-					const value = cell.#read(data, `${at}.${key}`) as Field.Input.Cell;
+				for (const [key, cell] of cells) {
+					const value = cell.#read(data, key) as Field.Input.Cell;
 					// a hidden cell, such as a row's ID, is sent with an empty row too
 					if (cell.type !== "hidden" && filled(value)) any = true;
 					Validation.own(row, key, value);
@@ -2558,11 +2651,11 @@ export namespace Field {
 	}
 
 	/**
-	 * @param data FormData or URLSearchParams
-	 * @param name HTML name attribute
+	 * @param data What the form was sent
+	 * @param name HTML name attribute, or the key of a list's cell in its row
 	 * @returns Resolved value read from the form data
 	 */
-	export type Read = (data: FormData | URLSearchParams, name: string) => Input;
+	export type Read = (data: Entries, name: string) => Input;
 
 	/** Form field tag name, a list is a `fieldset` of its items */
 	export type Tag = "input" | "textarea" | "select" | "fieldset";

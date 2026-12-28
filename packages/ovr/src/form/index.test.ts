@@ -2689,3 +2689,161 @@ test("a long run of digits is not a number, and is refused at once", () => {
 	] as const)
 		expect(Field.number().parse(text).data).toBe(value);
 });
+
+describe("a small body", () => {
+	const crlf = (...lines: string[]) => lines.join("\r\n");
+	const text = (name: string, value: string) =>
+		crlf(
+			"--b",
+			`Content-Disposition: form-data; name="${name}"`,
+			"",
+			value,
+			"",
+		);
+	const file = crlf(
+		"--b",
+		'Content-Disposition: form-data; name="photo"; filename="a.png"',
+		"Content-Type: image/png",
+		"",
+		"image",
+		"",
+	);
+
+	/** A form's request, which counts how often its body is read as a stream */
+	const request = (
+		body: BodyInit | null,
+		length: number | undefined,
+		options?: { duplex: "half" },
+	) => {
+		const req = new Request("http://localhost/", {
+			method: "POST",
+			headers: {
+				"content-type": "multipart/form-data; boundary=b",
+				...(length !== undefined && { "content-length": String(length) }),
+			},
+			body,
+			...options,
+		});
+		const { body: stream } = req;
+		let streams = 0;
+		Object.defineProperty(req, "body", {
+			get: () => {
+				streams++;
+				return stream;
+			},
+		});
+		return { req, streams: () => streams };
+	};
+
+	test("is read at once, with the same result as a stream", async () => {
+		const form = new Form({
+			title: Field.text(),
+			tags: Field.list(Field.text()).optional(),
+			photo: Field.file().optional(),
+			body: Field.textarea().optional(),
+		});
+		const body = [
+			text("title", "Café"),
+			text("tags.1", "b"),
+			text("tags.0", "a"),
+			file,
+			text("body", ""),
+			"--b--\r\n",
+		].join("");
+		const size = Codec.encode(body).length;
+
+		for (const [length, streamed] of [
+			[size, false],
+			[undefined, true],
+		] as const) {
+			const { req, streams } = request(body, length);
+			const { data } = formValid(await form.parse(new Multipart(req)));
+
+			expect(streams() > 0).toBe(streamed);
+			expect(data).toMatchObject({ title: "Café", tags: ["a", "b"] });
+			expect(data).not.toHaveProperty("body");
+			expect(await data.photo?.text()).toBe("image");
+		}
+	});
+
+	test("is still held to the limits, whatever length it states", async () => {
+		const form = new Form({ title: Field.text() });
+		const body = `${text("title", "x".repeat(500))}--b--`;
+
+		for (const options of [{ payload: 100 }, { memory: 100 }])
+			for (const length of [10, body.length])
+				await expect(
+					form.parse(new Multipart(request(body, length).req, options)),
+				).rejects.toBeInstanceOf(Multipart.Limit);
+
+		await expect(
+			form.parse(new Multipart(request(null, 10).req)),
+		).rejects.toThrow("No Request Body");
+	});
+
+	test("with a streamed file reaches the handler before the rest arrives", async () => {
+		const form = new Form({
+			title: Field.text(),
+			photo: Field.file().stream(),
+		});
+		const end = "\r\n--b--";
+		const start = text("title", "Hi") + file.slice(0, -2);
+		let rest!: () => void;
+		const body = new ReadableStream({
+			start(c) {
+				c.enqueue(Codec.encode(start.slice(0, -2)));
+				rest = () => {
+					c.enqueue(Codec.encode(start.slice(-2) + end));
+					c.close();
+				};
+			},
+		});
+		const { req } = request(body, start.length + end.length, {
+			duplex: "half",
+		});
+		const { stream } = formValid(await form.parse(new Multipart(req)));
+		// only sent once the form is parsed, so reading it all first would hang
+		rest();
+
+		const files: string[] = [];
+		for await (const part of stream!) files.push(await part.text());
+		expect(files).toEqual(["image"]);
+	});
+});
+
+test("a list's cell is named by a whole place and a key it has", async () => {
+	const form = new Form({
+		rows: Field.list({ name: Field.text() }).optional(),
+		lines: Field.list(Field.text()).optional(),
+		// its own field, though it starts as a cell's name does
+		"rows.x": Field.text().optional(),
+	});
+	const named = async (name: string) => {
+		const data = new FormData();
+		data.set(name, "a");
+		const result = await form.parse(data);
+		return result.issues ? result.issues[0].message : result.data;
+	};
+
+	for (const name of ["rows.0.name", "rows.10.name", "rows.999999999.name"])
+		expect(await named(name)).toEqual({ rows: [{ name: "a" }] });
+	expect(await named("lines.7")).toEqual({ lines: ["a"] });
+	expect(await named("rows.x")).toEqual({ "rows.x": "a" });
+
+	for (const name of [
+		"rows.",
+		"rows.0",
+		"rows.0.",
+		"rows.00.name",
+		"rows.01.name",
+		"rows.-1.name",
+		"rows.1234567890.name",
+		"rows..name",
+		"rows.0.other",
+		"rows.0.constructor",
+		"rows.0.name.x",
+		"rowsx0.name",
+		"lines.0.name",
+	])
+		expect(await named(name)).toBe("Unexpected form data name");
+});

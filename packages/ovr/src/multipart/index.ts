@@ -185,54 +185,100 @@ class Part extends Request {
 }
 
 /**
- * A text field already in memory, internal to ovr: what a form reads of a
- * part, without the request and the stream a `Part` is, which cost far more
- * than reading a short value does.
+ * Text fields already in memory, internal to ovr: what a form reads of a part,
+ * without the request and the stream a `Part` is, which cost far more than
+ * reading a short value does.
  */
 export class TextPart {
-	/** Internal protocol to read a body's parts, with text fields as `TextPart`s */
+	/** Internal protocol to read a body's parts, with text fields as values */
 	static readonly read = Symbol("read");
 
 	/**
-	 * The headers a browser sends for a text field, and nothing else, so any
-	 * others are parsed and checked as a `Part`'s: a name in plain ASCII,
-	 * without an escape
+	 * What a browser writes before the name of a text field. A part whose
+	 * headers are any other is parsed and checked as a `Part`.
 	 */
-	static readonly #headers =
-		/^\r\ncontent-disposition: form-data; name="([ !#$&-[\]-~]+)"$/i;
+	static #before: Uint8Array | undefined;
 
-	/** Longest headers looked at, longer ones are a `Part`'s */
+	/** Longest name looked for, a longer one is a `Part`'s */
 	static readonly #longest = 256;
 
 	/** Reads text as a `Request` does: invalid bytes are replaced */
 	static #decoder: TextDecoder | undefined;
 
-	/** Form input `name` attribute */
-	readonly name: string;
-
-	/** The field's value */
-	readonly text: string;
-
 	/**
-	 * @param name Form input `name` attribute
-	 * @param bytes The field's value
+	 * @param memory Bytes of the body
+	 * @param start Where the field's value, or its name, starts
+	 * @param end Where it ends
+	 * @returns Its text
 	 */
-	constructor(name: string, bytes: Uint8Array) {
-		this.name = name;
-		this.text = (TextPart.#decoder ??= new TextDecoder()).decode(bytes);
+	static decode(memory: Uint8Array, start: number, end: number) {
+		// a form has many fields left empty
+		return start === end
+			? ""
+			: (TextPart.#decoder ??= new TextDecoder()).decode(
+					memory.subarray(start, end),
+				);
 	}
 
 	/**
-	 * @param headers Raw headers of a part
-	 * @returns The name of the text field they are for, `undefined` for any
-	 * other part
+	 * @param memory Bytes of the body
+	 * @param start Where a part's headers start, with the new line before them
+	 * @param end Where the bytes that have arrived end
+	 * @returns Where the name of the text field they are for is, as
+	 * `[start, end]`, `undefined` for any other part, or one whose headers have
+	 * not all arrived. The name is in plain ASCII, without an escape, and the
+	 * headers end with the quote after it.
 	 */
-	static named(headers: Uint8Array) {
-		if (headers.length > TextPart.#longest) return;
-		return TextPart.#headers.exec(
-			String.fromCharCode.apply(null, headers as unknown as number[]),
-		)?.[1];
+	static named(
+		memory: Uint8Array,
+		start: number,
+		end: number,
+	): [number, number] | undefined {
+		const before = (TextPart.#before ??= Codec.encode(
+			'\r\nContent-Disposition: form-data; name="',
+		));
+
+		for (let i = 0; i < before.length; i++)
+			if (memory[start + i] !== before[i]) return;
+
+		const name = start + before.length;
+		// the quote, and the empty line after it
+		const last = Math.min(end - 5, name + TextPart.#longest);
+
+		for (let i = name; i <= last; i++) {
+			const byte = memory[i]!;
+
+			if (byte === 34)
+				return i > name &&
+					memory[i + 1] === 13 &&
+					memory[i + 2] === 10 &&
+					memory[i + 3] === 13 &&
+					memory[i + 4] === 10
+					? [name, i]
+					: undefined;
+
+			// `%` and `\` start an escape
+			if (byte < 32 || byte > 126 || byte === 37 || byte === 92) return;
+		}
 	}
+}
+
+/** What a form does with the text fields of a body, internal to ovr. */
+export interface Texts {
+	/** Every value is kept, so a small body is read at once, not as a stream */
+	readonly whole: boolean;
+
+	/**
+	 * @param name Name of a text field
+	 * @returns If the form takes its value alone, otherwise it is a `Part`
+	 */
+	reads(name: string): boolean;
+
+	/**
+	 * @param name Name of a text field
+	 * @param value Its value
+	 */
+	take(name: string, value: string): void;
 }
 
 export namespace Multipart {
@@ -333,6 +379,12 @@ export class Multipart {
 	/** Message for a body that ends before its closing boundary */
 	static readonly #unexpectedEnd = "Unexpected End of Body";
 
+	/** How far to look for a needle alone, as most fields' values are short */
+	static readonly #near = 512;
+
+	/** Most bytes of a body read at once for a form, a larger one is streamed */
+	static readonly #small = 64 * Size.kb;
+
 	/** New line needle shared by requests and parts. */
 	static #newLine: Needle | undefined;
 
@@ -360,8 +412,8 @@ export class Multipart {
 	/** Request the parts are read from */
 	readonly #req: Request;
 
-	/** Request body reader */
-	readonly #reader: ReadableStreamDefaultReader;
+	/** Request body reader, made when it is first read if the body is small */
+	#reader: ReadableStreamDefaultReader | undefined;
 
 	/** Current values being buffered in memory */
 	#memory = new Uint8Array(0);
@@ -370,7 +422,7 @@ export class Multipart {
 	#scratch: Uint8Array<ArrayBuffer>;
 
 	/** Dash and boundary, the first delimiter without a new line before it */
-	readonly #opening: Needle;
+	readonly #opening: string;
 
 	/** Part boundary needle */
 	readonly #boundary: Needle;
@@ -416,7 +468,6 @@ export class Multipart {
 		// RFC 2046: 1 to 70 characters from a limited set, not ending in a space
 		if (!/^[\w'()+,./:=? -]{0,69}[\w'()+,./:=?-]$/.test(boundary))
 			throw new Malformed("Invalid Boundary");
-		if (!req.body) throw new Malformed("No Request Body");
 
 		let key: keyof Multipart.Options;
 		for (key in options) {
@@ -426,13 +477,50 @@ export class Multipart {
 			if (value >= 0) this.#options[key] = value;
 		}
 		this.#req = req;
-		this.#reader = req.body.getReader();
-		this.#opening = new Needle(`--${boundary}`);
-		this.#boundary = new Needle(`\r\n--${boundary}`);
+
+		// a server makes a stream of a body when it is asked for one, which costs
+		// more than all the rest of reading a small form
+		if (!this.#isSmall()) this.#open();
+
+		this.#opening = `--${boundary}`;
+		this.#boundary = new Needle(`\r\n${this.#opening}`);
 
 		// allocated lazily on first copy so small forms don't allocate 65KB upfront;
 		// a plain buffer, a resizable one is slower to make and to search
 		this.#scratch = new Uint8Array(0);
+	}
+
+	/** @returns `true` for a body whose stated length is small and within the limits */
+	#isSmall() {
+		const length = Number(this.#req.headers.get(Header.name.length));
+		return (
+			length > 0 &&
+			length <=
+				Math.min(Multipart.#small, this.#options.memory, this.#options.payload)
+		);
+	}
+
+	/** Start to read the body as a stream */
+	#open() {
+		if (!this.#req.body) throw new Malformed("No Request Body");
+		this.#reader ??= this.#req.body.getReader();
+	}
+
+	/** Read all of a small body */
+	async #whole() {
+		const value = new Uint8Array(await this.#req.arrayBuffer());
+		if (!value.length) throw new Malformed("No Request Body");
+		// its length was only stated, so it is still held to the limits
+		this.#read({ done: false, value }, true, true);
+		// these bytes are the parser's own
+		this.#scratch = value;
+	}
+
+	/** @returns The next chunk of the body, none after one read at once */
+	#next():
+		| Promise<ReadableStreamReadResult<Uint8Array<ArrayBuffer>>>
+		| ReadableStreamReadDoneResult<Uint8Array<ArrayBuffer>> {
+		return this.#reader?.read() ?? { done: true, value: undefined };
 	}
 
 	/** Account for a source read and append or temporarily borrow its bytes. */
@@ -513,9 +601,9 @@ export class Multipart {
 	 * safe place to start the next search from if not found.
 	 *
 	 * @param needle Needle to find
-	 * @returns If found, shifts the buffer and returns the result.
+	 * @returns `true` if found
 	 */
-	#find(needle: Needle) {
+	#locate(needle: Needle) {
 		const haystack = this.#memory;
 		const haystackLength = this.#valid;
 		const { anchor, end, length, skip } = needle;
@@ -539,32 +627,38 @@ export class Multipart {
 
 		// reading only where the needle would end skips most of the haystack,
 		// `Uint8Array.indexOf` reads every byte of it, and in V8 does so several
-		// times slower than a loop. Each read waits on the one before, so two
-		// searches run at once, one over each half: the first half's match is
-		// the earlier one
+		// times slower than a loop
 		let i = this.#start + end;
-		let j = (i + haystackLength) >> 1;
-		const half = j;
-		let later = -1;
+		const near = Math.min(haystackLength, i + Multipart.#near);
+		while (i < near && !ends(i)) i += skip[haystack[i]!]!;
 
-		for (; i < half; i += skip[haystack[i]!]!) {
-			if (ends(i)) break;
-			if (later === -1 && j < haystackLength) {
-				if (ends(j)) later = j;
-				else j += skip[haystack[j]!]!;
+		if (i >= near && i < haystackLength) {
+			// a longer value: each read waits on the one before, so two searches
+			// run at once, one over each half: the first half's match is the
+			// earlier one
+			let j = (i + haystackLength) >> 1;
+			const half = j;
+			let later = -1;
+
+			for (; i < half; i += skip[haystack[i]!]!) {
+				if (ends(i)) break;
+				if (later === -1 && j < haystackLength) {
+					if (ends(j)) later = j;
+					else j += skip[haystack[j]!]!;
+				}
 			}
-		}
 
-		if (i >= half) {
-			i = later;
-			if (i === -1)
-				for (i = j; i < haystackLength && !ends(i); i += skip[haystack[i]!]!);
+			if (i >= half) {
+				i = later;
+				if (i === -1)
+					for (i = j; i < haystackLength && !ends(i); i += skip[haystack[i]!]!);
+			}
 		}
 
 		if (i < haystackLength) {
 			this.#start = i - end;
 			this.#end = this.#start + length;
-			return this.#shift();
+			return true;
 		}
 
 		// where to safely start the next search in the concatenated chunk result
@@ -573,6 +667,15 @@ export class Multipart {
 			this.#offset,
 			haystackLength - (length - 1),
 		);
+		return false;
+	}
+
+	/**
+	 * @param needle Needle to find
+	 * @returns If found, shifts the buffer and returns the result.
+	 */
+	#find(needle: Needle) {
+		if (this.#locate(needle)) return this.#shift();
 	}
 
 	/**
@@ -584,10 +687,7 @@ export class Multipart {
 	 */
 	async #findConcat(needle: Needle) {
 		let found: Uint8Array | undefined;
-		while (
-			!(found = this.#find(needle)) &&
-			!this.#read(await this.#reader.read())
-		);
+		while (!(found = this.#find(needle)) && !this.#read(await this.#next()));
 		return found;
 	}
 
@@ -618,7 +718,7 @@ export class Multipart {
 				for (
 					let done: boolean | undefined;
 					!(found = this.#find(needle)) && !done;
-					done = this.#read(await this.#reader.read(), true, true)
+					done = this.#read(await this.#next(), true, true)
 				) {
 					// retain only a suffix that could begin a boundary
 					this.#start = this.#end = this.#valid;
@@ -705,7 +805,7 @@ export class Multipart {
 		while (!this.#find(needle)) {
 			// only a suffix that could begin the boundary is kept
 			this.#offset = this.#start;
-			if (this.#read(await this.#reader.read())) return false;
+			if (this.#read(await this.#next())) return false;
 		}
 		return true;
 	}
@@ -720,14 +820,6 @@ export class Multipart {
 	 * start a line of content, as in `--boundary-suffix`
 	 */
 	async #closed() {
-		// most have arrived with the delimiter, so there is nothing to wait for
-		if (
-			this.#valid - this.#offset > 1 &&
-			this.#memory[this.#offset] === 13 &&
-			this.#memory[this.#offset + 1] === 10
-		)
-			return false;
-
 		/**
 		 * @param i Index after the offset
 		 * @returns The byte there, reading the next chunk if needed
@@ -735,7 +827,7 @@ export class Multipart {
 		const at = async (i: number) => {
 			while (
 				this.#valid - this.#offset <= i &&
-				!this.#read(await this.#reader.read())
+				!this.#read(await this.#next())
 			);
 			return this.#valid - this.#offset > i
 				? this.#memory[this.#offset + i]
@@ -744,7 +836,7 @@ export class Multipart {
 
 		if ((await at(0)) === 45 && (await at(1)) === 45) {
 			// done, drain any epilogue without parsing it
-			while (!this.#read(await this.#reader.read(), false));
+			while (!this.#read(await this.#next(), false));
 			return true;
 		}
 
@@ -757,54 +849,104 @@ export class Multipart {
 		throw new Malformed("Invalid Boundary");
 	}
 
-	/** @returns Multipart form data `Part`(s) */
-	[Symbol.asyncIterator](): AsyncGenerator<Multipart.Part, void> {
-		// without fields to read as text, each is a `Part`
-		return this[TextPart.read]() as AsyncGenerator<Multipart.Part, void>;
+	/**
+	 * Most bodies start with their first delimiter, so it is not looked for.
+	 *
+	 * @returns `true` when what has arrived does, which is then read
+	 */
+	#starts() {
+		const boundary = this.#boundary;
+		const length = boundary.length - 2;
+		if (this.#valid < length) return false;
+
+		// without the new line before it
+		for (let i = 0; i < length; i++)
+			if (this.#memory[i] !== boundary[i + 2]) return false;
+
+		this.#offset = this.#start = this.#end = length;
+		return true;
 	}
 
 	/**
-	 * @param reads If the text field of a name is read for its value alone
-	 * @yields Each part, or the value of one that is read as text and is
-	 * already in memory
+	 * @returns `true` when what follows a delimiter has arrived and starts a
+	 * part, as most do, so there is nothing to wait for
 	 */
-	async *[TextPart.read](
-		reads?: (name: string) => boolean,
-	): AsyncGenerator<Multipart.Part | TextPart, void> {
+	#opened() {
+		return (
+			this.#valid - this.#offset > 1 &&
+			this.#memory[this.#offset] === 13 &&
+			this.#memory[this.#offset + 1] === 10
+		);
+	}
+
+	/** @returns Multipart form data `Part`(s) */
+	[Symbol.asyncIterator](): AsyncGenerator<Multipart.Part, void> {
+		// without fields to read as text, each is a `Part`
+		return this[TextPart.read]();
+	}
+
+	/**
+	 * @param texts Takes the value of each text field it reads that is already
+	 * in memory
+	 * @yields Each other part
+	 */
+	async *[TextPart.read](texts?: Texts): AsyncGenerator<Multipart.Part, void> {
 		let complete = false;
 
 		try {
-			let preamble = await this.#findConcat(this.#opening);
-			// the first delimiter starts the body or a line, one mentioned within
-			// a line of the preamble is not one
-			if (
-				preamble?.length &&
-				!(preamble.at(-2) === 13 && preamble.at(-1) === 10)
-			)
-				preamble = await this.#findConcat(this.#boundary);
-			if (!preamble) throw new Malformed("Missing Opening Boundary");
+			if (!this.#reader) {
+				if (texts?.whole) await this.#whole();
+				else this.#open();
+			}
+
+			if (this.#reader) this.#read(await this.#next());
+			if (!this.#starts()) {
+				let preamble = await this.#findConcat(new Needle(this.#opening));
+				// the first delimiter starts the body or a line, one mentioned
+				// within a line of the preamble is not one
+				if (
+					preamble?.length &&
+					!(preamble.at(-2) === 13 && preamble.at(-1) === 10)
+				)
+					preamble = await this.#findConcat(this.#boundary);
+				if (!preamble) throw new Malformed("Missing Opening Boundary");
+			}
 
 			// a form without fields sends only the closing delimiter
-			for (let i = 0; !(await this.#closed()); i++) {
-				const needle = (Multipart.#newLine ??= new Needle("\r\n\r\n"));
-				const headers = this.#find(needle) ?? (await this.#findConcat(needle));
-				// a body ends with the closing delimiter, after the last part
-				if (!headers) throw new Malformed(Multipart.#unexpectedEnd);
-				if (i === this.#options.parts) throw new Limit("Too Many Parts");
+			for (let i = 0; this.#opened() || !(await this.#closed()); i++) {
+				const named =
+					texts && TextPart.named(this.#memory, this.#offset, this.#valid);
+				let headers: Uint8Array | undefined;
 
-				// only when what has arrived could hold its end
-				if (reads && this.#valid - this.#offset >= this.#boundary.length) {
-					const name = TextPart.named(headers);
+				if (named) {
+					if (i === this.#options.parts) throw new Limit("Too Many Parts");
 
-					if (name !== undefined && reads(name)) {
+					const memory = this.#memory;
+					const headersStart = this.#offset;
+					// they end with the quote after the name, and an empty line
+					const start = named[1] + 5;
+					this.#offset = this.#start = this.#end = start;
+
+					// only when what has arrived could hold its end
+					if (this.#valid - start >= this.#boundary.length) {
+						const name = TextPart.decode(memory, ...named);
+
 						// when its end has not arrived, the search goes on as a stream
-						const value = this.#find(this.#boundary);
-
-						if (value) {
-							yield new TextPart(name, value);
+						if (texts.reads(name) && this.#locate(this.#boundary)) {
+							const value = TextPart.decode(memory, start, this.#start);
+							this.#offset = this.#start = this.#end;
+							texts.take(name, value);
 							continue;
 						}
 					}
+
+					headers = memory.subarray(headersStart, named[1] + 1);
+				} else {
+					const needle = (Multipart.#newLine ??= new Needle("\r\n\r\n"));
+					headers = this.#find(needle) ?? (await this.#findConcat(needle));
+					// a body ends with the closing delimiter, after the last part
+					if (!headers) throw new Malformed(Multipart.#unexpectedEnd);
+					if (i === this.#options.parts) throw new Limit("Too Many Parts");
 				}
 
 				const { stream, state } = this.#findStream(this.#boundary);
@@ -832,8 +974,8 @@ export class Multipart {
 			complete = true;
 		} finally {
 			// stopped early by a limit, an error, or the caller, so stop the upload
-			if (!complete) await this.#reader.cancel().catch(() => {});
-			this.#reader.releaseLock();
+			if (!complete) await this.#reader?.cancel().catch(() => {});
+			this.#reader?.releaseLock();
 		}
 	}
 

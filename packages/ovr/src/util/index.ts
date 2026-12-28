@@ -88,6 +88,7 @@ export class Header {
 	/** Header name constants */
 	static readonly name = {
 		type: "content-type",
+		length: "content-length",
 		disp: "content-disposition",
 		etag: "etag",
 		cache: "cache-control",
