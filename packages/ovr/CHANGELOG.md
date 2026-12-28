@@ -1,5 +1,12 @@
 # ovr
 
+## 7.1.3
+
+### Patch Changes
+
+- ec171ed: Send a page's last end tags with the text before them instead of in a piece of their own, and encode text faster in Bun
+- 2f77b3b: Render lists faster, writing their children in place until one has to be waited for
+
 ## 7.1.2
 
 ### Patch Changes
