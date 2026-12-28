@@ -202,18 +202,23 @@ class Syntax {
 		// the replaces below, which each read all of it
 		if (!/[\\`*[\]<~&_\0]/.test(text)) return text;
 
-		return (
-			text
-				// as an HTML parser does, so text never reads as source
-				.replaceAll(Syntax.source, "\uFFFD")
-				.replace(/[\\`*[\]<]/g, "\\$&")
-				// a run of `~`, which strikes text through or opens a fence, and not
-				// one alone, as in `~/projects`; and a character reference
-				.replace(/~(?=~)|(?<=~)~|&(?=#?\w+;)/g, "\\$&")
-				.replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) =>
-					m.replace("_", "\\_"),
-				)
-		);
+		text = text
+			// as an HTML parser does, so text never reads as source
+			.replaceAll(Syntax.source, "\uFFFD")
+			.replace(/[\\`*[\]<]/g, "\\$&");
+
+		// a run of `~`, which strikes text through or opens a fence, and not
+		// one alone, as in `~/projects`; and a character reference
+		if (/[~&]/.test(text))
+			text = text.replace(/~(?=~)|(?<=~)~|&(?=#?\w+;)/g, "\\$&");
+
+		// looks at the characters around each, which costs the most
+		if (text.includes("_"))
+			text = text.replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) =>
+				m.replace("_", "\\_"),
+			);
+
+		return text;
 	}
 }
 
