@@ -112,6 +112,16 @@ class Failed {
 	constructor(issues: Failure[]) {
 		this.issues = issues;
 	}
+
+	/**
+	 * @param key Where the failed value is in its array or object
+	 * @returns The issues, whose paths now start from the array or object
+	 */
+	in(key: string | number) {
+		for (const issue of this.issues) issue.path.unshift(key);
+
+		return this.issues;
+	}
 }
 
 /**
@@ -119,7 +129,7 @@ class Failed {
  * `Failed`, which no value can be. Failures stay plain records until the
  * public `parse` builds the issues, so failed union branches cost no errors.
  */
-type Run = (value: unknown, path: Schema.Issue.Path) => unknown;
+type Run = (value: unknown) => unknown;
 
 export namespace Schema {
 	/**
@@ -608,7 +618,7 @@ export class Schema<Output>
 	 */
 	parse: Schema.Parse<Output>;
 
-	/** Compiled parse, nested schemas share one path that is copied only into issues. */
+	/** Compiled parse */
 	readonly #run: Run;
 
 	/**
@@ -624,13 +634,17 @@ export class Schema<Output>
 		this.def = def;
 		this.#run = run;
 		this.parse = (value, path) => {
-			const result = run(value, path ? [...path] : []);
+			const result = run(value);
 
 			return result instanceof Failed
 				? new Schema.AggregateIssue(
 						result.issues.map(
 							(issue) =>
-								new Schema.Issue(issue.expected, issue.path, issue.message),
+								new Schema.Issue(
+									issue.expected,
+									path ? [...path, ...issue.path] : issue.path,
+									issue.message,
+								),
 						),
 					)
 				: { data: result as Output };
@@ -737,57 +751,56 @@ export class Schema<Output>
 
 	/**
 	 * @param expected Expected value
-	 * @param path Issue path, copied since parsing continues to change it
 	 * @param message Issue message
 	 * @returns Invalid result with one issue
 	 */
-	static #issue(expected: unknown, path: Schema.Issue.Path, message?: string) {
-		return new Failed([{ expected, path: [...path], message }]);
+	static #issue(expected: unknown, message?: string) {
+		return new Failed([{ expected, path: [], message }]);
 	}
 
 	/**
 	 * Compile a definition into its parse function once, at construction.
 	 *
-	 * Nested schemas run with the parent's path, adding their key while they
-	 * parse and removing it after, so valid values allocate no paths.
+	 * A failure's path starts from the schema that found it, and each array and
+	 * object it is in adds its key, so a valid value costs no paths.
 	 *
 	 * @param def Schema definition
 	 * @returns Parse function
 	 */
 	static #compile(def: Schema.Def): Run {
+		// read once, a schema's own does not change
+		const inner = "inner" in def ? def.inner.#run : undefined!;
+
 		switch (def.type) {
 			case "unknown":
 				return (v) => v;
 			case "string":
+				return (v) =>
+					typeof v === "string" ? v : Schema.#issue("string", def.message);
 			case "boolean":
 			case "bigint":
-				return (v, path) =>
-					typeof v === def.type
-						? v
-						: Schema.#issue(def.type, path, def.message);
+				return (v) =>
+					typeof v === def.type ? v : Schema.#issue(def.type, def.message);
 			case "number":
-				return (v, path) =>
+				return (v) =>
 					Number.isFinite(v) // isFinite checks type
 						? v
 						: Schema.#issue(
 								"number",
-								path,
 								(v === undefined && def.missing) || def.message,
 							);
 			case "date":
-				return (v, path) =>
+				return (v) =>
 					v instanceof Date && !Number.isNaN(v.getTime())
 						? v
-						: Schema.#issue("Date", path, def.message);
+						: Schema.#issue("Date", def.message);
 			case "literal":
-				return (v, path) =>
-					v === def.value
-						? def.value
-						: Schema.#issue(def.value, path, def.message);
+				return (v) =>
+					v === def.value ? def.value : Schema.#issue(def.value, def.message);
 			case "enum": {
 				// written once, a list of many bad values would write it for each
 				let expected: string | undefined;
-				return (v, path) => {
+				return (v) => {
 					for (const value of def.values) {
 						if (v === value) return value;
 					}
@@ -796,34 +809,33 @@ export class Schema<Output>
 						(expected ??= def.values
 							.map((v) => (typeof v === "bigint" ? `${v}n` : JSON.stringify(v)))
 							.join(" | ")),
-						path,
 						def.message,
 					);
 				};
 			}
 			case "instance":
-				return (v, path) =>
+				return (v) =>
 					v instanceof def.class
 						? v
-						: Schema.#issue(def.class.name, path, def.message);
-			case "array":
-				return (v, path) => {
-					if (!Array.isArray(v))
-						return Schema.#issue("Array", path, def.message);
+						: Schema.#issue(def.class.name, def.message);
+			case "array": {
+				const item = def.item.#run;
+
+				return (v) => {
+					if (!Array.isArray(v)) return Schema.#issue("Array", def.message);
 
 					// its exact size, a list grown an item at a time keeps room for more
 					const data: unknown[] = new Array(v.length);
 					let issues: Failure[] | undefined;
 
 					for (let i = 0; i < v.length; i++) {
-						path.push(i);
-						const result = def.item.#run(v[i], path);
-						path.pop();
+						const result = item(v[i]);
 
 						if (result instanceof Failed) {
 							// the first failure's list is new, so it is reused
-							if (issues) Validation.append(issues, result.issues);
-							else issues = result.issues;
+							const found = result.in(i);
+							if (issues) Validation.append(issues, found);
+							else issues = found;
 							if (issues.length >= Validation.most) break;
 						} else {
 							data[i] = result;
@@ -832,32 +844,31 @@ export class Schema<Output>
 
 					return issues ? new Failed(issues) : data;
 				};
+			}
 			case "object": {
-				const shape = Object.entries(def.shape);
+				const shape = Object.entries(def.shape).map(
+					([name, schema]) => [name, schema.#run] as const,
+				);
 
-				return (value, path) => {
+				return (value) => {
 					if (
 						value == null ||
 						typeof value !== "object" ||
 						Array.isArray(value)
 					) {
-						return Schema.#issue("Object", path);
+						return Schema.#issue("Object");
 					}
 
 					const data: Record<string, unknown> = {};
 					let issues: Failure[] | undefined;
 
-					for (const [name, schema] of shape) {
-						path.push(name);
-						const result = schema.#run(
-							(value as Record<string, unknown>)[name],
-							path,
-						);
-						path.pop();
+					for (const [name, run] of shape) {
+						const result = run((value as Record<string, unknown>)[name]);
 
 						if (result instanceof Failed) {
-							if (issues) Validation.append(issues, result.issues);
-							else issues = result.issues;
+							const found = result.in(name);
+							if (issues) Validation.append(issues, found);
+							else issues = found;
 						} else if (result !== undefined) {
 							Validation.own(data, name, result);
 						}
@@ -870,7 +881,7 @@ export class Schema<Output>
 									Validation.append((issues ??= []), [
 										{
 											expected: "never",
-											path: [...path, name],
+											path: [name],
 											message: "Unexpected key",
 										},
 									]);
@@ -884,12 +895,14 @@ export class Schema<Output>
 					return issues ? new Failed(issues) : data;
 				};
 			}
-			case "union":
-				return (v, path) => {
+			case "union": {
+				const options = def.options.map((schema) => schema.#run);
+
+				return (v) => {
 					const issues: Failure[] = [];
 
-					for (const schema of def.options) {
-						const result = schema.#run(v, path);
+					for (const run of options) {
+						const result = run(v);
 
 						// return as soon as one passes
 						if (!(result instanceof Failed)) return result;
@@ -899,34 +912,37 @@ export class Schema<Output>
 
 					return new Failed(issues);
 				};
+			}
 			case "optional":
-				return (v, path) => (v === undefined ? v : def.inner.#run(v, path));
+				return (v) => (v === undefined ? v : inner(v));
 			case "nullable":
-				return (v, path) => (v === null ? v : def.inner.#run(v, path));
+				return (v) => (v === null ? v : inner(v));
 			case "nullish":
-				return (v, path) => (v == null ? v : def.inner.#run(v, path));
+				return (v) => (v == null ? v : inner(v));
 			case "default":
-				return (v, path) =>
-					v === undefined ? def.value : def.inner.#run(v, path);
+				return (v) => (v === undefined ? def.value : inner(v));
 			case "preprocess":
-				return (v, path) => def.inner.#run(def.fn(v), path);
+				return (v) => inner(def.fn(v));
 			case "transform":
-				return (v, path) => {
-					const result = def.inner.#run(v, path);
+				return (v) => {
+					const result = inner(v);
 
 					return result instanceof Failed ? result : def.fn(result);
 				};
-			case "pipe":
-				return (v, path) => {
-					const result = def.inner.#run(v, path);
+			case "pipe": {
+				const next = def.next.#run;
 
-					return result instanceof Failed
-						? result
-						: def.next.#run(result, path);
+				return (v) => {
+					const result = inner(v);
+
+					return result instanceof Failed ? result : next(result);
 				};
-			case "json":
-				return (v, path) => {
-					const result = def.inner.#run(v, path);
+			}
+			case "json": {
+				const schema = def.schema.#run;
+
+				return (v) => {
+					const result = inner(v);
 					if (result instanceof Failed) return result;
 
 					let data: unknown;
@@ -934,20 +950,21 @@ export class Schema<Output>
 					try {
 						data = JSON.parse(result as string);
 					} catch {
-						return Schema.#issue("JSON", path, def.message);
+						return Schema.#issue("JSON", def.message);
 					}
 
-					return def.schema.#run(data, path);
+					return schema(data);
 				};
+			}
 			case "check": {
 				const test = Schema.#test(def.check);
 
-				return (v, path) => {
-					const result = def.inner.#run(v, path);
+				return (v) => {
+					const result = inner(v);
 
 					return result instanceof Failed || test(result)
 						? result
-						: Schema.#issue("refine", path, def.check.message);
+						: Schema.#issue("refine", def.check.message);
 				};
 			}
 		}
